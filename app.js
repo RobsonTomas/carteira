@@ -121,7 +121,7 @@ const DB = {
 };
 
 // ============================================================ estado em memória
-const TYPES = ['person', 'account', 'category', 'tx', 'invoice', 'item', 'payment', 'capture'];
+const TYPES = ['person', 'account', 'category', 'tx', 'invoice', 'item', 'payment', 'capture', 'debt'];
 const S = new Map();
 const list = t => [...S.values()].filter(r => r.t === t && !r.deleted);
 const get = id => { const r = S.get(id); return r && !r.deleted ? r : null; };
@@ -192,8 +192,10 @@ function personSummary(pid) {
     for (const it of itemsOf(inv.id)) { const v = itemAlloc(it).get(pid) || 0; if (v) lines.push({ it, v }); }
     if (lines.length) perInv.push({ inv, lines, s: sum(lines, x => x.v), paid: sum(pays.filter(p => p.invoiceId === inv.id)) });
   }
-  const owed = sum(perInv, x => x.s), paid = sum(pays);
-  return { perInv, owed, paid, balance: owed - paid, pays };
+  const debts = list('debt').filter(d => d.personId === pid).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const avulsas = debts.length ? { id: 'avulsas', debts, s: sum(debts), paid: sum(pays.filter(p => p.invoiceId === 'avulsas')) } : null;
+  const owed = sum(perInv, x => x.s) + (avulsas?.s || 0), paid = sum(pays);
+  return { perInv, avulsas, owed, paid, balance: owed - paid, pays };
 }
 function payables() {
   const out = list('tx').filter(x => x.kind === 'out' && !x.paid).map(x => ({ kind: 'tx', id: x.id, desc: x.desc, due: x.date, amount: x.amount }));
@@ -625,9 +627,9 @@ const views = {
 
   cobrancas() {
     const rows = others().map(p => ({ p, s: personSummary(p.id) }));
-    view(`<div class="row between head"><h1>Cobranças</h1><button class="btn primary" data-act="newPerson">${ic('plus')}Pessoa</button></div>
+    view(`<div class="row between head"><h1>Cobranças</h1><div class="row">${rows.length ? `<button class="btn" data-act="newDebt">${ic('plus')}Cobrança avulsa</button>` : ''}<button class="btn primary" data-act="newPerson">${ic('plus')}Pessoa</button></div></div>
       <section class="card">${rows.length ? `<ul class="list">${rows.map(({ p, s }) => `<li class="clickable" data-act="go" data-href="#pessoa/${esc(p.id)}">
-        <div class="main"><div class="title">${esc(p.name)}</div><div class="small muted">compras ${fmt(s.owed)} · recebido ${fmt(s.paid)}${p.lastCharge ? ` · cobrado em ${fmtDate(p.lastCharge)}` : ''}</div></div>
+        <div class="main"><div class="title">${esc(p.name)}</div><div class="small muted">devido ${fmt(s.owed)} · recebido ${fmt(s.paid)}${p.lastCharge ? ` · cobrado em ${fmtDate(p.lastCharge)}` : ''}</div></div>
         <span class="num ${s.balance > 0 ? 'recv' : 'muted'}">${s.balance > 0 ? fmt(s.balance) : s.balance < 0 ? 'crédito ' + fmt(-s.balance) : 'em dia'}</span>${ic('chevR')}</li>`).join('')}</ul>`
         : `<div class="empty"><p>Cadastre as pessoas que compram nos seus cartões.</p><button class="btn primary" data-act="newPerson">${ic('plus')}Cadastrar pessoa</button></div>`}</section>`);
   },
@@ -638,14 +640,19 @@ const views = {
     view(`<a href="#cobrancas" class="back">${ic('chevL')}Cobranças</a>
       <div class="row between head"><div><h1>${esc(p.name)}</h1>${p.lastCharge ? `<div class="small muted">cobrado em ${fmtDate(p.lastCharge)}</div>` : ''}</div>
         <div class="row"><button class="btn primary" data-act="charge" data-id="${esc(id)}">${ic('send')}Enviar cobrança</button>
-        <button class="btn" data-act="newPayment" data-id="${esc(id)}">${ic('plus')}Pagamento recebido</button><button class="btn" data-act="editPerson" data-id="${esc(id)}">Editar</button></div></div>
-      <div class="grid">${stat('Compras', fmt(s.owed))}${stat('Recebido', fmt(s.paid))}${stat(s.balance < 0 ? 'Crédito dela(e)' : 'A receber', fmt(Math.abs(s.balance)), s.balance > 0 ? 'recv' : 'zero', 'bal')}</div>
+        <button class="btn" data-act="newDebt" data-id="${esc(id)}">${ic('plus')}Cobrança avulsa</button>
+        <button class="btn" data-act="newPayment" data-id="${esc(id)}">${ic('arrowDown')}Pagamento recebido</button><button class="btn" data-act="editPerson" data-id="${esc(id)}">Editar</button></div></div>
+      <div class="grid">${stat('Total devido', fmt(s.owed))}${stat('Recebido', fmt(s.paid))}${stat(s.balance < 0 ? 'Crédito dela(e)' : 'A receber', fmt(Math.abs(s.balance)), s.balance > 0 ? 'recv' : 'zero', 'bal')}</div>
       ${s.perInv.slice().reverse().map(x => `<section class="card"><div class="row between"><h2><a href="#fatura/${esc(x.inv.id)}">${esc(invoiceName(x.inv))}</a></h2>
           <span class="small">${fmt(x.s)}${x.paid ? ` · recebido ${fmt(x.paid)}` : ''} ${x.paid >= x.s ? '<span class="badge ok">quitado</span>' : ''}</span></div>
         <ul class="list">${x.lines.map(({ it, v }) => `<li><span class="day">${fmtDay(it.date)}</span><div class="main">${esc(it.desc)}
           ${personReceiptLines(it, id).length ? `<div class="small muted">${esc(personReceiptLines(it, id).join(', '))}</div>` : ''}</div><span class="num">${fmt(v)}</span></li>`).join('')}</ul></section>`).join('')}
+      ${s.avulsas ? `<section class="card"><div class="row between"><h2>Cobranças avulsas</h2>
+          <span class="small">${fmt(s.avulsas.s)}${s.avulsas.paid ? ` · recebido ${fmt(s.avulsas.paid)}` : ''} ${s.avulsas.paid >= s.avulsas.s ? '<span class="badge ok">quitado</span>' : ''}</span></div>
+        <ul class="list">${s.avulsas.debts.map(d => `<li class="clickable" data-act="editDebt" data-id="${esc(d.id)}"><span class="day">${fmtDay(d.date)}</span>
+          <div class="main title">${esc(d.desc)}</div><span class="num">${fmt(d.amount)}</span>${ic('chevR')}</li>`).join('')}</ul></section>` : ''}
       <section class="card"><h2>Pagamentos recebidos</h2>${s.pays.length ? `<ul class="list">${s.pays.sort((a, b) => b.date.localeCompare(a.date)).map(pay => `<li>
-        <div class="main"><div class="title">${fmt(pay.amount)}</div><div class="small muted">${fmtDate(pay.date)} · ${pay.invoiceId && get(pay.invoiceId) ? esc(invoiceName(get(pay.invoiceId))) : 'geral'}${pay.note ? ' · ' + esc(pay.note) : ''}</div></div>
+        <div class="main"><div class="title">${fmt(pay.amount)}</div><div class="small muted">${fmtDate(pay.date)} · ${esc(payRefName(pay.invoiceId))}${pay.note ? ' · ' + esc(pay.note) : ''}</div></div>
         <button class="btn sm danger" data-act="delPayment" data-id="${esc(pay.id)}">Excluir</button></li>`).join('')}</ul>` : '<div class="empty">Nenhum pagamento ainda.</div>'}</section>`);
   },
 
@@ -749,6 +756,8 @@ const acts = {
   newPerson: () => personModal(),
   editPerson: el => personModal(get(el.dataset.id)),
   newPayment: el => paymentModal(el.dataset.id),
+  newDebt: el => debtModal({ personId: el.dataset.id || null }),
+  editDebt: el => debtModal(get(el.dataset.id)),
   async delPayment(el) { if (await confirmDel('este pagamento')) { await remove(el.dataset.id); render(); } },
   charge: el => chargeModal(el.dataset.id),
   newAccount: () => accountModal(),
@@ -1049,12 +1058,14 @@ function quickSheet() {
     ${opt('bill', 'receipt', 'b', 'Conta a pagar', 'Com vencimento')}
     ${opt('gallery', 'clip', 't', 'Cupom da galeria', 'Foto já tirada')}
     ${opt('import', 'upload', 'b', 'Importar fatura', 'PDF, foto, CSV ou OFX')}
+    ${opt('debt', 'users', 'b', 'Cobrança avulsa', 'Alguém te deve (fora da fatura)')}
     ${opt('pay', 'arrowDown', 'g', 'Recebi de alguém', 'Registrar pagamento')}
   </div><button type="button" class="btn sheet-close" data-q="close">Fechar</button></div>`;
   const run = {
     capture: () => acts.capture(), gallery: () => acts.capGallery(), import: () => importModal(),
     spend: () => txModal({ kind: 'out', paid: true }), bill: () => txModal({ kind: 'out', paid: false }), in: () => txModal({ kind: 'in', paid: true }),
     pay: () => { const ps = others(); if (!ps.length) { toast('Cadastre uma pessoa em Cobranças primeiro.'); return; } if (ps.length === 1) return paymentModal(ps[0].id); location.hash = '#cobrancas'; toast('Escolha a pessoa e toque em "Registrar pagamento".'); },
+    debt: () => { if (!others().length) { toast('Cadastre uma pessoa em Cobranças primeiro.'); return; } debtModal({}); },
     close: () => {},
   };
   d.onclick = e => { const b = e.target.closest('[data-q]'); if (b) { d.close(); run[b.dataset.q](); } else if (e.target === d) d.close(); };
@@ -1120,13 +1131,32 @@ function personModal(p = {}) {
   });
 }
 
+/** Cobrança avulsa: algo que alguém te deve fora das faturas (ingresso, Pix emprestado, conta rachada…). */
+function debtModal(d) {
+  const isNew = !d.id, ps = others();
+  const dlg = openModal({
+    title: isNew ? 'Nova cobrança avulsa' : 'Cobrança avulsa', extra: isNew ? '' : delBtn,
+    body: field('Quem deve', `<select name="person" required>${d.personId ? '' : '<option value="">Escolha…</option>'}${ps.map(p => `<option value="${esc(p.id)}" ${p.id === d.personId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`)
+      + `<div class="grid">${field('Valor (R$)', amountInput(d.amount))}${field('Data', `<input type="date" name="date" required value="${esc(d.date || today())}">`)}</div>`
+      + field('Descrição', `<input type="text" name="desc" required value="${esc(d.desc || '')}" placeholder="Ex.: Ingresso do show, Pix emprestado">`),
+    async onSave(f) {
+      if (!f.person.value) return fieldErr(f.person, 'Escolha a pessoa.');
+      const amount = parseMoney(f.amount.value); if (!amount || amount < 0) return fieldErr(f.amount, 'Informe um valor maior que zero.');
+      await save({ ...d, id: d.id || uid(), t: 'debt', personId: f.person.value, amount, date: f.date.value, desc: f.desc.value.trim() });
+      toast(isNew ? 'Cobrança registrada' : 'Cobrança atualizada');
+    },
+    onOpen: (x, f) => { (d.personId ? f.amount : f.person).focus(); },
+  });
+  onDelete(dlg, async () => { if (!(await confirmDel('esta cobrança'))) return false; await remove(d.id); });
+}
 function paymentModal(pid) {
   const s = personSummary(pid), open = s.perInv.filter(x => x.s - x.paid > 0);
+  const avOpen = s.avulsas ? s.avulsas.s - s.avulsas.paid : 0;
   openModal({
     title: 'Pagamento recebido de ' + get(pid).name,
-    body: `<div class="grid">${field('Valor (R$)', amountInput(open[0] ? open[0].s - open[0].paid : Math.max(0, s.balance)))}
+    body: `<div class="grid">${field('Valor (R$)', amountInput(open[0] ? open[0].s - open[0].paid : avOpen > 0 ? avOpen : Math.max(0, s.balance)))}
       ${field('Data', `<input type="date" name="date" required value="${today()}">`)}</div>
-      ${field('Referente à fatura', `<select name="inv"><option value="">Geral (abate do saldo total)</option>${s.perInv.slice().reverse().map(x =>
+      ${field('Referente a', `<select name="inv"><option value="">Geral (abate do saldo total)</option>${s.avulsas ? `<option value="avulsas" ${!open.length && avOpen > 0 ? 'selected' : ''}>Cobranças avulsas · em aberto ${fmt(avOpen)}</option>` : ''}${s.perInv.slice().reverse().map(x =>
         `<option value="${esc(x.inv.id)}" ${x === open[0] ? 'selected' : ''}>${esc(invoiceName(x.inv))} · em aberto ${fmt(x.s - x.paid)}</option>`).join('')}</select>`)}
       ${field('Observação', '<input type="text" name="note" placeholder="Pix, dinheiro…">')}`,
     async onSave(f) {
@@ -1137,6 +1167,7 @@ function paymentModal(pid) {
 }
 
 const SMALL_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'com', 'para']);
+const payRefName = id => id === 'avulsas' ? 'cobranças avulsas' : id && get(id) ? invoiceName(get(id)) : 'geral';
 /** "UBER *TRIP" → "Uber Trip": descrições do banco ficam legíveis na mensagem e o * não quebra o negrito do WhatsApp. */
 function niceDesc(s) {
   s = String(s).replace(/[*_~]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1145,21 +1176,27 @@ function niceDesc(s) {
 }
 function chargeText(pid, invId) {
   const p = get(pid), s = personSummary(pid), pix = get('me')?.pix;
-  const parts = invId ? s.perInv.filter(x => x.inv.id === invId) : s.perInv.filter(x => x.s - x.paid > 0);
-  let t = `Oi, ${p.name.split(' ')[0]}! Tudo bem? Segue o resumo das suas compras no meu cartão:`;
+  const parts = invId === 'avulsas' ? [] : invId ? s.perInv.filter(x => x.inv.id === invId) : s.perInv.filter(x => x.s - x.paid > 0);
+  const av = s.avulsas && (invId === 'avulsas' || (!invId && s.avulsas.s - s.avulsas.paid > 0)) ? s.avulsas : null;
+  let t = `Oi, ${p.name.split(' ')[0]}! Tudo bem? Segue o resumo ${parts.length ? 'das suas compras no meu cartão' : 'do que ficou pendente'}:`;
   for (const x of parts) {
     t += `\n\n💳 ${invoiceName(x.inv)} (vence ${fmtDate(x.inv.due)})`;
     for (const { it, v } of x.lines) { const rl = personReceiptLines(it, pid).map(niceDesc); t += `\n• ${fmtDay(it.date)} ${niceDesc(it.desc)}: ${fmt(v)}${rl.length ? `\n   (${rl.join(', ')})` : ''}`; }
     t += `\nSubtotal: ${fmt(x.s)}${x.paid ? ` · já pago: ${fmt(x.paid)}` : ''}`;
   }
-  const total = invId ? sum(parts, x => x.s - x.paid) : s.balance;
+  if (av) {
+    t += `\n\n📝 Outras despesas`;
+    for (const d of av.debts) t += `\n• ${fmtDay(d.date)} ${niceDesc(d.desc)}: ${fmt(d.amount)}`;
+    if (av.paid) t += `\nSubtotal: ${fmt(av.s)} · já pago: ${fmt(av.paid)}`;
+  }
+  const total = invId === 'avulsas' ? av.s - av.paid : invId ? sum(parts, x => x.s - x.paid) : s.balance;
   return t + `\n\n*Total a pagar: ${fmt(total)}*${pix ? `\nPix: ${pix}` : ''}\nValeu!`;
 }
 function chargeModal(pid) {
   const p = get(pid), s = personSummary(pid), hasPix = !!get('me')?.pix;
   const d = openModal({
     title: 'Cobrança · ' + p.name,
-    body: field('Quais faturas', `<select name="inv"><option value="">Tudo em aberto</option>${s.perInv.slice().reverse().map(x => `<option value="${esc(x.inv.id)}">${esc(invoiceName(x.inv))}</option>`).join('')}</select>`)
+    body: field('Quais faturas', `<select name="inv"><option value="">Tudo em aberto</option>${s.avulsas ? '<option value="avulsas">Só cobranças avulsas</option>' : ''}${s.perInv.slice().reverse().map(x => `<option value="${esc(x.inv.id)}">${esc(invoiceName(x.inv))}</option>`).join('')}</select>`)
       + '<pre class="msg" data-msg></pre>'
       + (hasPix ? '' : `<p class="small muted">Dica: cadastre sua chave Pix em Ajustes › Pessoas › Eu para ela ir junto na mensagem.</p>`)
       + (p.phone ? '' : `<p class="small muted">${esc(p.name)} não tem WhatsApp cadastrado: o WhatsApp vai pedir para você escolher o contato.</p>`),
