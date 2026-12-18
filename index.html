@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Carteira</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="splash" role="dialog" aria-modal="true" aria-labelledby="splashTitle">
+    <div class="box">
+      <img class="logo" src="icons/icon.svg" alt="">
+      <h1 id="splashTitle">Carteira</h1>
+      <p id="splashMsg">Carregando…</p>
+      <form id="lockForm" class="hidden" autocomplete="off">
+        <input id="pw1" type="password" placeholder="Senha" aria-label="Senha" required autocomplete="current-password">
+        <input id="pw2" type="password" placeholder="Repita a senha" aria-label="Repita a senha" class="hidden" autocomplete="new-password">
+        <button type="button" class="link show" id="pwShow" aria-pressed="false"><span data-ic="eye"></span>Mostrar</button>
+        <p id="splashWarn" class="warnbox hidden">Anote sua senha: não há como recuperá-la. Sem ela, os dados deste aparelho ficam ilegíveis.</p>
+        <button type="submit" id="lockBtn" class="solid">Entrar</button>
+        <div class="err" id="lockErr" role="alert"></div>
+        <button type="button" class="link" id="resetBtn">Esqueci a senha (apagar dados deste aparelho)</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="app" class="hidden">
+    <header class="top">
+      <span class="brand"><img src="icons/icon.svg" alt="" width="24" height="24">Carteira</span>
+      <a id="syncHint" href="#ajustes" class="small"></a>
+      <button class="btn icon" data-act="lock" aria-label="Bloquear" title="Bloquear"><span data-ic="lock"></span></button>
+    </header>
+    <nav id="nav" aria-label="Seções">
+      <a href="#resumo"><span class="ic" data-ic="home"></span>Resumo</a>
+      <a href="#lancamentos"><span class="ic" data-ic="flow"></span>Lançamentos</a>
+      <a href="#faturas"><span class="ic" data-ic="card"></span>Faturas</a>
+      <a href="#cobrancas"><span class="ic" data-ic="users"></span>Cobranças</a>
+      <a href="#ajustes"><span class="ic" data-ic="sliders"></span>Ajustes</a>
+    </nav>
+    <main id="view"></main>
+    <button id="fab" data-act="capture" aria-label="Fotografar cupom"><span data-ic="camera"></span><span class="lbl">Cupom</span></button>
+    <input type="file" id="capInput" accept="image/*" capture="environment" hidden>
+  </div>
+  <dialog id="modal"></dialog>
+  <dialog id="confirm" class="confirm"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

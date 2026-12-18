@@ -1,0 +1,13 @@
+# configurações locais de ferramentas
+.claude/
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+.impeccable/live/
+
+# nunca enviar fotos/notas pessoais ou arquivos de sincronização
+*.jpg
+*.jpeg
+*.heic
+*.pdf
+*.xml
+carteira-*.json
