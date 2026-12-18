@@ -385,6 +385,10 @@ const ICONS = {
   sync: '<path d="M20 11.5A8 8 0 0 0 5.6 7M4 3.5V7.5h4"/><path d="M4 12.5A8 8 0 0 0 18.4 17M20 20.5v-4h-4"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>',
+  minus: '<path d="M5 12h14"/>',
+  arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 
@@ -556,7 +560,7 @@ const views = {
           <div><dt>Receitas</dt><dd>${money(rec)}</dd></div>
           <div><dt>Recebido de pessoas</dt><dd>${money(got, 'recv')}</dd></div>
           <div><dt>Despesas</dt><dd>${money(desp)}</dd></div>
-          <div><dt>Faturas (total)</dt><dd>${money(fat)}${fat !== myFat ? `<span class="small muted"> · minha parte ${fmt(myFat)}</span>` : ''}</dd></div>
+          <div><dt>Faturas (total)</dt><dd>${money(fat)}${fat !== myFat ? `<span class="sub">minha parte ${fmt(myFat)}</span>` : ''}</dd></div>
         </dl></section>
       ${caps.length ? inboxCard(caps) : ''}
       <section class="card"><div class="row between"><h2>Em aberto <span class="muted small">· todos os meses</span></h2>
@@ -638,7 +642,7 @@ const views = {
       <div class="grid">${stat('Compras', fmt(s.owed))}${stat('Recebido', fmt(s.paid))}${stat(s.balance < 0 ? 'Crédito dela(e)' : 'A receber', fmt(Math.abs(s.balance)), s.balance > 0 ? 'recv' : 'zero', 'bal')}</div>
       ${s.perInv.slice().reverse().map(x => `<section class="card"><div class="row between"><h2><a href="#fatura/${esc(x.inv.id)}">${esc(invoiceName(x.inv))}</a></h2>
           <span class="small">${fmt(x.s)}${x.paid ? ` · recebido ${fmt(x.paid)}` : ''} ${x.paid >= x.s ? '<span class="badge ok">quitado</span>' : ''}</span></div>
-        <ul class="list">${x.lines.map(({ it, v }) => `<li><span class="small muted">${fmtDay(it.date)}</span><div class="main">${esc(it.desc)}
+        <ul class="list">${x.lines.map(({ it, v }) => `<li><span class="day">${fmtDay(it.date)}</span><div class="main">${esc(it.desc)}
           ${personReceiptLines(it, id).length ? `<div class="small muted">${esc(personReceiptLines(it, id).join(', '))}</div>` : ''}</div><span class="num">${fmt(v)}</span></li>`).join('')}</ul></section>`).join('')}
       <section class="card"><h2>Pagamentos recebidos</h2>${s.pays.length ? `<ul class="list">${s.pays.sort((a, b) => b.date.localeCompare(a.date)).map(pay => `<li>
         <div class="main"><div class="title">${fmt(pay.amount)}</div><div class="small muted">${fmtDate(pay.date)} · ${pay.invoiceId && get(pay.invoiceId) ? esc(invoiceName(get(pay.invoiceId))) : 'geral'}${pay.note ? ' · ' + esc(pay.note) : ''}</div></div>
@@ -682,12 +686,25 @@ function personReceiptLines(it, pid) {
   return (it.receipt?.lines || []).filter(l => linePeople(l, it).includes(pid)).map(l => l.desc);
 }
 
+/** Tema claro/escuro: segue o aparelho até o usuário escolher no botão do topo. */
+function applyTheme() {
+  const pref = localStorage.getItem('carteira.theme') || 'auto';
+  const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('meta[name=theme-color]').content = dark ? '#0b0e14' : '#f4f7fb';
+  const b = $('#themeBtn'); if (b) { b.innerHTML = ic(dark ? 'sun' : 'moon'); b.setAttribute('aria-label', dark ? 'Usar tema claro' : 'Usar tema escuro'); }
+}
+let lastView = '';
 function render() {
   if (!Crypt.key) return;
   const [v, arg] = (location.hash.slice(1) || 'resumo').split('/');
   const name = views[v] ? v : 'resumo';
   $$('#nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + ({ fatura: 'faturas', pessoa: 'cobrancas' }[name] || name) ? 'page' : 'false'));
   views[name](arg);
+  // animação de entrada só ao trocar de tela (não a cada toque num chip)
+  const key = name + '/' + (arg || ''), main = $('#view');
+  if (key !== lastView) { main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter'); if (lastView) scrollTo(0, 0); lastView = key; }
+  else main.classList.remove('enter');
   const n = dirty(), le = +localStorage.getItem('carteira.lastExport'), h = $('#syncHint');
   h.textContent = n ? `${n} alteraç${n > 1 ? 'ões' : 'ão'} para exportar` : le ? `exportado em ${new Date(le).toLocaleDateString('pt-BR')}` : '';
   h.classList.toggle('pending', !!n);
@@ -699,6 +716,8 @@ const acts = {
   go: el => { location.hash = el.dataset.href; },
   month: el => { const d = +el.dataset.d; ui.month = d ? addMonths(ui.month, d) : today().slice(0, 7); ui.noBump = true; render(); },
   lock: () => location.reload(),
+  theme: () => { localStorage.setItem('carteira.theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); applyTheme(); },
+  quick: () => quickSheet(),
   async pay(el) {
     const r = get(el.dataset.id); if (!r) return;
     const prev = { paid: r.paid, paidAt: r.paidAt };
@@ -1019,6 +1038,28 @@ async function attachCapture(c, it) {
   it.receipt = { fileId: c.fileId, lines: it.receipt?.lines || [] };
   await save(it); await remove(c.id);
 }
+/** Botão "+" do celular: tudo que se faz na rua a um toque. */
+function quickSheet() {
+  const d = $('#sheet');
+  const opt = (act, sym, cls, title, sub, extra = '') => `<button type="button" data-q="${act}" ${extra}><span class="sym ${cls}">${ic(sym)}</span><span>${title}<small>${sub}</small></span></button>`;
+  d.innerHTML = `<div class="sheet-in"><h2 id="sheetTitle">Adicionar</h2><div class="qa">
+    ${opt('capture', 'camera', '', 'Fotografar cupom', 'Guarda foto e valor para casar com a fatura', 'class="wide"')}
+    ${opt('spend', 'minus', 'r', 'Gasto', 'Já pago, sai do saldo')}
+    ${opt('in', 'plus', 'g', 'Receita', 'Salário, Pix recebido…')}
+    ${opt('bill', 'receipt', 'b', 'Conta a pagar', 'Com vencimento')}
+    ${opt('gallery', 'clip', 't', 'Cupom da galeria', 'Foto já tirada')}
+    ${opt('import', 'upload', 'b', 'Importar fatura', 'PDF, foto, CSV ou OFX')}
+    ${opt('pay', 'arrowDown', 'g', 'Recebi de alguém', 'Registrar pagamento')}
+  </div><button type="button" class="btn sheet-close" data-q="close">Fechar</button></div>`;
+  const run = {
+    capture: () => acts.capture(), gallery: () => acts.capGallery(), import: () => importModal(),
+    spend: () => txModal({ kind: 'out', paid: true }), bill: () => txModal({ kind: 'out', paid: false }), in: () => txModal({ kind: 'in', paid: true }),
+    pay: () => { const ps = others(); if (!ps.length) { toast('Cadastre uma pessoa em Cobranças primeiro.'); return; } if (ps.length === 1) return paymentModal(ps[0].id); location.hash = '#cobrancas'; toast('Escolha a pessoa e toque em "Registrar pagamento".'); },
+    close: () => {},
+  };
+  d.onclick = e => { const b = e.target.closest('[data-q]'); if (b) { d.close(); run[b.dataset.q](); } else if (e.target === d) d.close(); };
+  d.showModal(); $('[data-q]', d).focus();
+}
 function captureModal(c) {
   const isNew = !c.id;
   const d = openModal({
@@ -1242,6 +1283,8 @@ function changePwModal() {
 
 async function boot() {
   $$('[data-ic]').forEach(e => { e.innerHTML = ic(e.dataset.ic); });
+  applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+  addEventListener('scroll', () => $('header.top').classList.toggle('scrolled', scrollY > 4), { passive: true });
   const msg = $('#splashMsg'), form = $('#lockForm'), err = $('#lockErr'), btn = $('#lockBtn');
   if (!window.isSecureContext || !crypto.subtle) { msg.textContent = 'Abra o app por https:// (ou pelo arquivo index.html local).'; return; }
   try { await DB.open(); } catch (e) { msg.textContent = 'Não foi possível abrir o armazenamento deste navegador. ' + errMsg(e); return; }

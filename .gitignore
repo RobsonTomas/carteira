@@ -11,3 +11,6 @@
 *.pdf
 *.xml
 carteira-*.json
+
+# template comercial (Keen) — uso local apenas, não redistribuir
+template/

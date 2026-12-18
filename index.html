@@ -3,12 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#f4f7fb">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Carteira">
   <title>Carteira</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    /* aplica o tema antes de desenhar a tela (evita piscar) */
+    (function () {
+      var p = localStorage.getItem('carteira.theme') || 'auto';
+      var dark = p === 'dark' || (p === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -31,21 +44,27 @@
 
   <div id="app" class="hidden">
     <header class="top">
-      <span class="brand"><img src="icons/icon.svg" alt="" width="24" height="24">Carteira</span>
-      <a id="syncHint" href="#ajustes" class="small"></a>
+      <span class="brand"><img src="icons/icon.svg" alt="" width="28" height="28">Carteira</span>
+      <a id="syncHint" href="#ajustes"></a>
+      <button class="btn icon" data-act="theme" id="themeBtn" aria-label="Tema"><span data-ic="moon"></span></button>
+      <a class="btn icon only-mob" href="#ajustes" aria-label="Ajustes"><span data-ic="sliders"></span></a>
       <button class="btn icon" data-act="lock" aria-label="Bloquear" title="Bloquear"><span data-ic="lock"></span></button>
     </header>
     <nav id="nav" aria-label="Seções">
+      <div class="side-brand"><img src="icons/icon.svg" alt="" width="30" height="30">Carteira</div>
       <a href="#resumo"><span class="ic" data-ic="home"></span>Resumo</a>
       <a href="#lancamentos"><span class="ic" data-ic="flow"></span>Lançamentos</a>
+      <span class="nav-gap" aria-hidden="true"></span>
       <a href="#faturas"><span class="ic" data-ic="card"></span>Faturas</a>
       <a href="#cobrancas"><span class="ic" data-ic="users"></span>Cobranças</a>
-      <a href="#ajustes"><span class="ic" data-ic="sliders"></span>Ajustes</a>
+      <a href="#ajustes" class="only-desk"><span class="ic" data-ic="sliders"></span>Ajustes</a>
+      <div class="side-foot"></div>
     </nav>
     <main id="view"></main>
-    <button id="fab" data-act="capture" aria-label="Fotografar cupom"><span data-ic="camera"></span><span class="lbl">Cupom</span></button>
+    <button id="fab" data-act="quick" aria-label="Adicionar: cupom, gasto, conta, receita ou fatura" aria-haspopup="dialog"><span data-ic="plus"></span><span class="lbl">Novo</span></button>
     <input type="file" id="capInput" accept="image/*" capture="environment" hidden>
   </div>
+  <dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
   <dialog id="modal"></dialog>
   <dialog id="confirm" class="confirm"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
