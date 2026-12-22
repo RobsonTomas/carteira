@@ -175,7 +175,7 @@ main#view { padding: .4rem 1rem 1rem; padding-bottom: calc(var(--tab-h) + 2rem +
   background: color-mix(in srgb, var(--card) 94%, transparent); backdrop-filter: saturate(1.5) blur(14px); -webkit-backdrop-filter: saturate(1.5) blur(14px);
   border-top: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
 #tabbar > a, #tabbar > button:not(#fab) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; background: none; cursor: pointer;
-  text-decoration: none; color: var(--muted); font-size: .7rem; font-weight: 560; min-width: 0; }
+  text-decoration: none; color: var(--muted); font-size: .75rem; font-weight: 560; min-width: 0; }
 #tabbar .ic { display: grid; place-items: center; width: 52px; height: 30px; border-radius: 99px; font-size: 1.25rem; transition: background-color .2s var(--ease); }
 #tabbar [aria-current="page"] { color: var(--brand); font-weight: 700; }
 #tabbar [aria-current="page"] .ic { background: var(--brand-soft); }
