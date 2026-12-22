@@ -13,63 +13,109 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
   <script>
-    /* aplica o tema antes de desenhar a tela (evita piscar) */
+    /* aplica tema e "ocultar valores" antes de desenhar a tela (evita piscar) */
     (function () {
       var p = localStorage.getItem('carteira.theme') || 'auto';
       var dark = p === 'dark' || (p === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      if (localStorage.getItem('carteira.hide') === '1') document.documentElement.classList.add('hide-values');
     })();
   </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div id="splash" role="dialog" aria-modal="true" aria-labelledby="splashTitle">
-    <div class="box">
-      <img class="logo" src="icons/icon.svg" alt="">
-      <h1 id="splashTitle">Carteira</h1>
-      <p id="splashMsg">Carregando…</p>
-      <form id="lockForm" class="hidden" autocomplete="off">
-        <input id="pw1" type="password" placeholder="Senha" aria-label="Senha" required autocomplete="current-password">
-        <input id="pw2" type="password" placeholder="Repita a senha" aria-label="Repita a senha" class="hidden" autocomplete="new-password">
-        <button type="button" class="link show" id="pwShow" aria-pressed="false"><span data-ic="eye"></span>Mostrar</button>
-        <p id="splashWarn" class="warnbox hidden">Anote sua senha: não há como recuperá-la. Sem ela, os dados deste aparelho ficam ilegíveis.</p>
-        <button type="submit" id="lockBtn" class="solid">Entrar</button>
-        <div class="err" id="lockErr" role="alert"></div>
-        <button type="button" class="link" id="resetBtn">Esqueci a senha (apagar dados deste aparelho)</button>
-      </form>
+  <!-- entrada: senha local que cifra os dados deste aparelho -->
+  <div id="splash" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+    <aside class="sp-brand" aria-hidden="true">
+      <div class="sp-logo"><img src="icons/icon.svg" alt="" width="44" height="44"><span>Carteira</span></div>
+      <div class="sp-pitch">
+        <h1>Suas finanças,<br>só suas.</h1>
+        <p>Contas, cartões, agenda e relatórios num app que funciona offline e guarda tudo cifrado no seu aparelho.</p>
+        <ul>
+          <li><span data-ic="shield"></span>Cifrado com a sua senha (AES-256)</li>
+          <li><span data-ic="sync"></span>PC e celular sincronizados por arquivo</li>
+          <li><span data-ic="eyeOff"></span>Sem servidor, sem anúncios, sem rastreio</li>
+        </ul>
+      </div>
+      <div class="sp-art"><div class="c1"></div><div class="c2"></div></div>
+    </aside>
+    <div class="sp-main">
+      <div class="sp-card">
+        <div class="sp-mlogo"><img class="logo" src="icons/icon.svg" alt="" width="64" height="64"><span>Carteira</span></div>
+        <h2 id="lockTitle">Carteira</h2>
+        <p id="splashMsg" class="muted">Carregando…</p>
+        <form id="lockForm" class="hidden" autocomplete="off">
+          <label class="pwf"><span>Senha</span>
+            <span class="pw"><input id="pw1" type="password" required autocomplete="current-password" aria-describedby="pwHint capsWarn">
+              <button type="button" id="pwShow" aria-pressed="false" aria-label="Mostrar senha"><span data-ic="eye"></span></button></span></label>
+          <div id="pwMeter" class="meter hidden" data-s="0"><i></i><i></i><i></i><i></i></div>
+          <small id="pwHint" class="hint"></small>
+          <label class="pwf hidden" id="pw2f"><span>Repita a senha</span><input id="pw2" type="password" autocomplete="new-password"></label>
+          <p id="capsWarn" class="caps hidden" role="status"><span data-ic="alert"></span>Caps Lock está ativado</p>
+          <p id="splashWarn" class="warnbox hidden"><span data-ic="info"></span>Anote sua senha: não há como recuperá-la. Sem ela, os dados deste aparelho ficam ilegíveis.</p>
+          <button type="submit" id="lockBtn" class="btn primary block"><i class="spin" aria-hidden="true"></i><span>Entrar</span></button>
+          <div class="err" id="lockErr" role="alert"></div>
+          <button type="button" class="btn block ghost-line hidden" id="importFirst"><span data-ic="upload"></span>Já uso em outro aparelho: importar meus dados</button>
+          <input type="file" id="firstFile" accept=".json,.txt,application/json,text/plain" hidden>
+          <button type="button" class="link" id="resetBtn">Esqueci a senha</button>
+        </form>
+      </div>
+      <p class="sp-foot"><span data-ic="lock"></span>Os dados ficam só neste navegador.</p>
     </div>
   </div>
 
   <div id="app" class="hidden">
-    <header class="top">
-      <span class="brand"><img src="icons/icon.svg" alt="" width="28" height="28">Carteira</span>
-      <a id="syncHint" href="#ajustes"></a>
-      <button class="btn icon only-desk" data-act="theme" id="themeBtn" aria-label="Tema"><span data-ic="moon"></span></button>
-      <a class="btn icon only-mob" href="#relatorios" aria-label="Relatórios"><span data-ic="chart"></span></a>
-      <a class="btn icon only-mob" href="#ajustes" aria-label="Ajustes"><span data-ic="sliders"></span></a>
-      <button class="btn icon" data-act="lock" aria-label="Bloquear" title="Bloquear"><span data-ic="lock"></span></button>
-    </header>
-    <nav id="nav" aria-label="Seções">
-      <div class="side-brand"><img src="icons/icon.svg" alt="" width="30" height="30">Carteira</div>
-      <a href="#resumo"><span class="ic" data-ic="home"></span>Resumo</a>
-      <a href="#lancamentos"><span class="ic" data-ic="flow"></span>Lançamentos</a>
-      <span class="nav-gap" aria-hidden="true"></span>
-      <a href="#faturas"><span class="ic" data-ic="card"></span>Faturas</a>
-      <a href="#cobrancas"><span class="ic" data-ic="users"></span>Cobranças</a>
-      <a href="#relatorios" class="only-desk"><span class="ic" data-ic="chart"></span>Relatórios</a>
-      <a href="#ajustes" class="only-desk"><span class="ic" data-ic="sliders"></span>Ajustes</a>
-      <div class="side-foot"></div>
+    <nav id="side" aria-label="Seções">
+      <div class="side-top">
+        <a class="side-brand" href="#inicio"><img src="icons/icon.svg" alt="" width="30" height="30"><span>Carteira</span></a>
+        <button class="btn icon ghost side-toggle" data-act="side" aria-label="Recolher menu" title="Recolher menu"><span data-ic="side"></span></button>
+      </div>
+      <button class="side-new" data-act="quick" aria-haspopup="dialog"><span data-ic="plus"></span><span class="lbl">Novo</span></button>
+      <div class="side-links">
+        <a href="#inicio" data-nav="inicio"><span data-ic="grid"></span><span class="lbl">Visão geral</span></a>
+        <a href="#lancamentos" data-nav="lancamentos"><span data-ic="list"></span><span class="lbl">Lançamentos</span></a>
+        <a href="#agenda" data-nav="agenda"><span data-ic="calendar"></span><span class="lbl">Agenda</span></a>
+        <a href="#relatorios" data-nav="relatorios"><span data-ic="chart"></span><span class="lbl">Relatórios</span></a>
+        <a href="#limites" data-nav="limites"><span data-ic="target"></span><span class="lbl">Limite de gastos</span></a>
+        <hr>
+        <a href="#contas" data-nav="contas"><span data-ic="bank"></span><span class="lbl">Contas</span></a>
+        <a href="#cartoes" data-nav="cartoes"><span data-ic="card"></span><span class="lbl">Cartões</span></a>
+        <a href="#categorias" data-nav="categorias"><span data-ic="shapes"></span><span class="lbl">Categorias</span></a>
+        <a href="#tags" data-nav="tags"><span data-ic="tag"></span><span class="lbl">Tags</span></a>
+        <a href="#ajustes" data-nav="ajustes"><span data-ic="settings"></span><span class="lbl">Configurações</span></a>
+      </div>
+      <div class="side-foot">
+        <button class="side-sync" data-act="syncPage"><span data-ic="sync"></span><span class="lbl sync-hint"></span></button>
+      </div>
     </nav>
+    <header class="top">
+      <a class="brand" href="#inicio"><img src="icons/icon.svg" alt="" width="28" height="28">Carteira</a>
+      <span class="spacer"></span>
+      <button class="top-sync" data-act="syncPage"><span data-ic="sync"></span><span class="sync-hint"></span></button>
+      <button class="btn icon ghost" data-act="eye" aria-label="Ocultar ou mostrar valores" title="Ocultar valores"><span data-ic="eye"></span></button>
+      <button class="btn icon ghost" data-act="theme" aria-label="Tema"><span data-ic="moon"></span></button>
+      <button class="btn icon ghost" data-act="lock" aria-label="Bloquear" title="Bloquear"><span data-ic="lock"></span></button>
+    </header>
     <main id="view"></main>
-    <button id="fab" data-act="quick" aria-label="Adicionar: cupom, gasto, conta, receita ou fatura" aria-haspopup="dialog"><span data-ic="plus"></span><span class="lbl">Novo</span></button>
-    <input type="file" id="capInput" accept="image/*" capture="environment" hidden>
+    <nav id="tabbar" aria-label="Seções principais">
+      <a href="#inicio" data-nav="inicio"><span class="ic" data-ic="grid"></span>Início</a>
+      <a href="#lancamentos" data-nav="lancamentos"><span class="ic" data-ic="list"></span>Lançamentos</a>
+      <button id="fab" data-act="quick" aria-label="Adicionar lançamento" aria-haspopup="dialog"><span data-ic="plus"></span></button>
+      <a href="#agenda" data-nav="agenda"><span class="ic" data-ic="calendar"></span>Agenda</a>
+      <button data-act="more" data-nav="mais" aria-haspopup="dialog"><span class="ic" data-ic="menu"></span>Mais</button>
+    </nav>
   </div>
   <dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
   <dialog id="modal"></dialog>
   <dialog id="confirm" class="confirm"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="app.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/views.js"></script>
+  <script src="js/forms.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>

@@ -14,3 +14,6 @@ carteira-*.json
 
 # template comercial (Keen) — uso local apenas, não redistribuir
 template/
+
+# prints de referência (contêm dados pessoais)
+img/

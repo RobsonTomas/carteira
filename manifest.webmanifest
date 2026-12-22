@@ -1,7 +1,7 @@
 {
   "name": "Carteira",
   "short_name": "Carteira",
-  "description": "Finanças pessoais, faturas divididas e cobranças",
+  "description": "Finanças pessoais: contas, cartões, agenda e relatórios — offline e cifrado",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",
