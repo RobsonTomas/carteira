@@ -256,7 +256,7 @@ const views = {
     const rows = topCats('out').map(c => {
       const lim = budgets.get(c.id) || 0, s = spent.get(c.id) || 0;
       return `<li>${dot(c.icon, c.color)}<div class="main"><div class="row between"><span class="title">${esc(c.name)}</span><span class="small ${lim && s > lim ? 'late' : 'muted'}">${lim ? `${fmt(s)} de ${fmt(lim)}` : s ? `${fmt(s)} · sem limite` : ''}</span></div>
-        ${lim ? bar(s / lim * 100, s > lim ? 'over' : s > lim * .8 ? 'near' : '') : '<div class="bar empty"></div>'}</div>
+        ${lim ? bar(s / lim * 100, s > lim ? 'over' : s > lim * .8 ? 'near' : '') : '<div class="bar nolim"></div>'}</div>
         <button class="btn icon sm ghost" data-act="setBudget" data-id="${esc(c.id)}" aria-label="${lim ? 'Alterar' : 'Definir'} limite de ${esc(c.name)}">${ic(lim ? 'edit' : 'plus')}</button></li>`;
     }).join('');
     return pageHead('Limite de gastos', `<label class="check small"><input type="checkbox" data-act="runpaid" ${fc ? 'checked' : ''}> Incluir não pagos</label>`, monthNav(ym))

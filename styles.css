@@ -323,7 +323,7 @@ button.mtitle:hover { background: var(--chip); }
 .bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--brand), var(--s-in)); transition: width .45s var(--ease); }
 .bar.near span { background: var(--warn); }
 .bar.over span { background: var(--out); }
-.bar.empty { opacity: .6; }
+.bar.nolim { opacity: .6; }
 
 /* ---------- filtros / lançamentos ---------- */
 .filters { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .9rem; align-items: center; }
