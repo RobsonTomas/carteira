@@ -12,13 +12,13 @@ function applyTheme() {
 const applyHidden = () => document.documentElement.classList.toggle('hide-values', localStorage.getItem('carteira.hide') === '1');
 
 // ============================================================ renderização
-const ROUTES = { inicio: 'Visão geral', lancamentos: 'Lançamentos', agenda: 'Agenda', relatorios: 'Relatórios', limites: 'Limite de gastos', contas: 'Contas', cartoes: 'Cartões', cartao: 'Cartões', categorias: 'Categorias', tags: 'Tags', ajustes: 'Configurações' };
+const ROUTES = { inicio: 'Visão geral', lancamentos: 'Lançamentos', agenda: 'Agenda', relatorios: 'Relatórios', limites: 'Limite de gastos', contas: 'Contas', cartoes: 'Cartões', cartao: 'Cartões', pessoas: 'Pessoas', pessoa: 'Pessoas', categorias: 'Categorias', tags: 'Tags', ajustes: 'Configurações' };
 let lastView = '';
 function render() {
   if (!Crypt.key) return;
   const [v, ...args] = (location.hash.slice(1) || 'inicio').split('/');
   const name = views[v] ? v : 'inicio';
-  const navKey = name === 'cartao' ? 'cartoes' : name;
+  const navKey = name === 'cartao' ? 'cartoes' : name === 'pessoa' ? 'pessoas' : name;
   $$('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === navKey ? 'page' : 'false'));
   $('#tabbar [data-nav=mais]').setAttribute('aria-current', ['inicio', 'lancamentos', 'agenda'].includes(navKey) ? 'false' : 'page');
   document.title = `${ROUTES[name]} · Carteira`;
@@ -30,6 +30,7 @@ function render() {
   if (key !== lastView) { main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter'); if (lastView) scrollTo(0, 0); lastView = key; }
   else { main.classList.remove('enter'); $$('[data-bump]', main).forEach(e => { if (prev.has(e.dataset.bump) && prev.get(e.dataset.bump) !== e.textContent) e.classList.add('bump'); }); }
   syncHint(); after(name);
+  if (ui.flash) { const el = $('.flash', main); if (el) el.scrollIntoView({ block: 'center' }); setTimeout(() => { ui.flash = null; }, 0); }
 }
 function syncHint() {
   const n = dirty();
@@ -65,7 +66,7 @@ const quickSheet = () => sheet('Adicionar', `<div class="qa">
   <button data-act="newTx" data-kind="transfer"><span class="sym b">${ic('transfer')}</span>Transferência<small>Entre suas contas</small></button>
   <button data-act="newEvent"><span class="sym t">${ic('calendar')}</span>Compromisso<small>Lembrete na agenda</small></button>
   <button class="wide" data-act="importInv"><span class="sym">${ic('upload')}</span><span>Importar fatura ou extrato<small>PDF, foto, CSV ou OFX</small></span></button></div>`);
-const moreSheet = () => sheet('Mais', `<div class="more-grid">${[['relatorios', 'chart', 'Relatórios'], ['limites', 'target', 'Limite de gastos'], ['contas', 'bank', 'Contas'], ['cartoes', 'card', 'Cartões'],
+const moreSheet = () => sheet('Mais', `<div class="more-grid">${[['relatorios', 'chart', 'Relatórios'], ['limites', 'target', 'Limite de gastos'], ['pessoas', 'users', 'Pessoas'], ['contas', 'bank', 'Contas'], ['cartoes', 'card', 'Cartões'],
   ['categorias', 'shapes', 'Categorias'], ['tags', 'tag', 'Tags'], ['ajustes', 'settings', 'Configurações']].map(([h, i, l]) => `<a href="#${h}">${dot(i, 'var(--brand)')}<span>${l}</span></a>`).join('')}
   <button data-act="theme" data-label="1"></button><button data-act="lock">${ic('lock')}<span>Bloquear</span></button></div>`);
 function moreSheetOpen() { moreSheet(); applyTheme(); }
@@ -120,9 +121,10 @@ const acts = {
   async togglePaid(el, e) {
     e?.stopPropagation();
     const r = get(el.dataset.id); if (!r) return;
-    const prev = { ...r };
-    await save({ ...r, paid: !r.paid }); render();
-    toast(!r.paid ? (r.kind === 'in' ? 'Marcado como recebido' : 'Marcado como pago') : 'Voltou para pendente', async () => { await save(prev); });
+    const prev = { ...r }, early = !r.paid && r.date > today();
+    // pago/recebido antes do vencimento: o dinheiro mexeu hoje, então a data vira hoje (senão o saldo de hoje não muda)
+    await save({ ...r, paid: !r.paid, ...(early ? { date: today(), dueDate: r.date } : {}), ...(r.paid && r.dueDate ? { date: r.dueDate, dueDate: undefined } : {}) }); render();
+    toast(!r.paid ? `${r.kind === 'in' ? 'Recebido' : 'Pago'}${early ? ' hoje' : ''}: ${r.desc} · ${fmt(r.amount)}` : 'Voltou para pendente', async () => { await save(prev); });
   },
   payInv: (el, e) => { e?.stopPropagation(); invPayModal(get(el.dataset.id), el.dataset.ym); },
   importInv: el => importModal({ card: el.dataset.card, ym: el.dataset.ym }),
@@ -146,6 +148,10 @@ const acts = {
   },
   dashCustom: () => dashModal(),
   newAccount: () => accountModal(),
+  newPerson: () => personModal(),
+  editPerson: el => personModal(get(el.dataset.id)),
+  personMove: el => personMoveModal(get(el.dataset.id), el.dataset.kind),
+  charge: el => chargePerson(get(el.dataset.id)),
   editAccount: (el, e) => { e?.stopPropagation(); accountModal(get(el.dataset.id)); },
   newCard: () => { if (!accounts().length) { toast('Cadastre uma conta primeiro (de onde a fatura será paga).'); return accountModal(); } cardModal(); },
   editCard: el => cardModal(get(el.dataset.id)),

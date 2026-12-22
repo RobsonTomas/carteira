@@ -121,7 +121,7 @@ const DB = {
 };
 
 // ============================================================ estado em memória
-const TYPES = ['account', 'card', 'category', 'tag', 'tx', 'event', 'budget'];
+const TYPES = ['account', 'card', 'category', 'tag', 'tx', 'event', 'budget', 'person'];
 const S = new Map();
 const list = t => [...S.values()].filter(r => r.t === t && !r.deleted);
 const get = id => { const r = S.get(id); return r && !r.deleted ? r : null; };
@@ -188,7 +188,7 @@ async function openSyncText(text, key) {
 const validRec = r => r && typeof r === 'object' && typeof r.id === 'string' && r.id.length < 120 && typeof r.t === 'string' && Number.isFinite(r.updatedAt)
   && (r.deleted || !TYPES.includes(r.t) || validBody(r));
 function validBody(r) {
-  if (r.t === 'tx') return ['out', 'in', 'transfer', 'invpay'].includes(r.kind) && Number.isInteger(r.amount) && /^\d{4}-\d{2}-\d{2}$/.test(r.date);
+  if (r.t === 'tx') return ['out', 'in', 'transfer', 'invpay', 'lend', 'repay'].includes(r.kind) && Number.isInteger(r.amount) && /^\d{4}-\d{2}-\d{2}$/.test(r.date);
   if (r.t === 'event') return typeof r.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date);
   if (r.t === 'budget') return Number.isInteger(r.amount);
   return typeof r.name === 'string';

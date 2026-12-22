@@ -11,6 +11,9 @@ e guarda os dados **criptografados no próprio aparelho** (AES‑256, chave deri
   diz se já saiu do saldo ou se é conta a pagar. Repetir como **fixa** (todo mês) ou **parcelada** (N vezes);
   observação e tags. Busca em todos os meses, filtros (origem, tipo, categoria, situação) e seleção em lote.
 - **Contas** (carteira, banco…) com saldo inicial e opção de não somar no saldo geral.
+- **Pessoas**: quem te deve e a quem você deve. Numa despesa, "Alguém deve" registra a parte de outra
+  pessoa (só a sua parte conta como gasto). "Emprestei" / "Recebi" movimentam a conta escolhida (ou não,
+  para dívidas antigas). Cobrança pronta pelo WhatsApp com Pix. A Visão geral mostra "em mãos + a receber".
 - **Cartões de crédito** com limite, dia de fechamento e vencimento: cada compra cai na fatura certa,
   parcelas se distribuem pelas faturas, pagar a fatura libera o limite. Importação de fatura em **PDF, foto, CSV ou OFX**.
 - **Agenda**: calendário com compromissos, contas e faturas. Adição rápida: "Dentista sexta 14h".

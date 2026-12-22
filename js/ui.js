@@ -3,6 +3,8 @@
 
 // ============================================================ ícones (SVG de traço único, cor do texto)
 const ICONS = {
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20a6.5 6.5 0 0 0-3.5-5.8"/>',
+  send: '<path d="M21 3 10 14"/><path d="M21 3l-6.5 18-4.5-7-7-4.5z"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>',
   list: '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/>',
@@ -86,20 +88,27 @@ const catDot = id => { const c = get(id), r = rootCat(id); return dot(c?.icon ||
 // ============================================================ valores (com opção de ocultar)
 const hidden = () => document.documentElement.classList.contains('hide-values');
 const fmt = c => hidden() ? 'R$ •••••' : fmtRaw(c);
+const PCOLORS = ['#1866d6', '#0e9f6e', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#65a30d', '#c026d3'];
+const avatar = (p, cls = '') => { const n = (p?.name || '?').trim(), c = PCOLORS[[...n].reduce((a, ch) => a + ch.charCodeAt(0), 0) % PCOLORS.length];
+  return `<span class="dot av ${cls}" style="--c:${c}" aria-hidden="true">${esc(n.split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase())}</span>`; };
 const money = (c, cls = '') => `<span class="num ${c ? cls : 'zero'}">${fmt(c)}</span>`;
 const signed = (c, kind) => kind === 'in' ? money(c, 'in') : kind === 'out' ? money(-c, 'out') : money(c);
 
 // ============================================================ avisos
 /** Aviso rápido. Com `undo`, mostra o botão Desfazer por 6 s. */
+/** Aviso rápido. `undo` vira botão "Desfazer"; `{ label, fn }` vira um botão com outro rótulo (ex.: "Ver"). */
 function toast(msg, undo) {
   const t = $('#toast'); t.replaceChildren(Object.assign(document.createElement('span'), { textContent: msg }));
   if (undo) {
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Desfazer' });
-    b.onclick = async () => { t.classList.remove('show'); await undo(); render(); };
+    const a = typeof undo === 'function' ? { label: 'Desfazer', fn: undo } : undo;
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: a.label });
+    b.onclick = async () => { t.classList.remove('show'); await a.fn(); render(); };
     t.append(b);
   }
-  t.classList.toggle('act', !!undo); t.classList.add('show'); clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('show'), undo ? 6000 : Math.min(8000, Math.max(3000, msg.length * 60)));
+  // popover: fica na camada superior, acima de janelas abertas (showModal)
+  if (t.showPopover) { try { t.hidePopover(); } catch { /* já oculto */ } t.showPopover(); }
+  t.classList.toggle('act', !!undo); t.classList.toggle('top', !!document.querySelector('dialog[open]')); t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); clearTimeout(toast.t);
+  toast.t = setTimeout(() => { t.classList.remove('show'); setTimeout(() => { if (!t.classList.contains('show')) try { t.hidePopover?.(); } catch { /* ok */ } }, 300); }, undo ? 6000 : Math.min(8000, Math.max(3000, msg.length * 60)));
 }
 
 // ============================================================ diálogos

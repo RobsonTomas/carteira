@@ -4,21 +4,25 @@
 const F0 = { q: '', origin: '', kind: '', cat: '', tag: '', status: '' };
 const ui = { month: today().slice(0, 7), f: { ...F0 }, sel: null, rtab: 'cat', rkind: 'out', runpaid: false, racc: null, ctab: 'out', cfg: 'pref', ag: { ev: true, bill: true, inc: true, done: true }, agDay: today(), inv: {} };
 const PREF0 = { name: '', order: 'desc', daily: false, lockMin: 5, notify: false, notifyDays: 3,
-  dash: [['accounts', 1], ['cards', 1], ['pay', 1], ['recv', 1], ['top', 1], ['limits', 1], ['agenda', 1]] };
-const prefs = () => { try { const p = { ...PREF0, ...JSON.parse(localStorage.getItem('carteira.prefs') || '{}') }; return p; } catch { return { ...PREF0 }; } };
+  dash: [['accounts', 1], ['pay', 1], ['recv', 1], ['people', 1], ['cards', 1], ['top', 1], ['limits', 1], ['agenda', 1]] };
+const prefs = () => { try {
+  const p = { ...PREF0, ...JSON.parse(localStorage.getItem('carteira.prefs') || '{}') };
+  // blocos novos entram no painel de quem já personalizou
+  for (const [k] of PREF0.dash) if (!p.dash.some(([x]) => x === k)) p.dash = [...p.dash, [k, 1]];
+  return p; } catch { return { ...PREF0 }; } };
 const setPref = (k, v) => localStorage.setItem('carteira.prefs', JSON.stringify({ ...prefs(), [k]: v }));
-const DASH = { accounts: 'Minhas contas', cards: 'Cartões de crédito', pay: 'Despesas a pagar', recv: 'Receitas a receber', top: 'Maiores gastos do mês', limits: 'Limite de gastos', agenda: 'Próximos compromissos' };
+const DASH = { accounts: 'Minhas contas', cards: 'Cartões de crédito', pay: 'Despesas a pagar', recv: 'Receitas a receber', top: 'Maiores gastos do mês', limits: 'Limite de gastos', agenda: 'Próximos compromissos', people: 'Pessoas (a receber)' };
 
 // ============================================================ blocos compartilhados
 function monthTotals(ym, forecast = false) {
   const m = txs().filter(x => inMonth(x, ym) && (forecast || done(x)));
-  return { inc: sum(m.filter(isIncome)), out: sum(m.filter(isExpense)) };
+  return { inc: sum(m.filter(isIncome)), out: sum(m.filter(isExpense), myPart) };
 }
 function spendByCat(ym, kind = 'out', forecast = false) {
   const map = new Map();
   for (const x of txs()) if (x.kind === kind && inMonth(x, ym) && (forecast || done(x)) && (kind === 'out' || !x.cardId)) {
     const r = rootCat(x.categoryId), k = r?.id || '';
-    map.set(k, (map.get(k) || 0) + x.amount);
+    map.set(k, (map.get(k) || 0) + myPart(x));
   }
   return [...map].map(([id, value]) => ({ id, value, label: get(id)?.name || 'Sem categoria', color: get(id)?.color || '#8c95a3', icon: get(id)?.icon || 'dots' })).sort((a, b) => b.value - a.value);
 }
@@ -28,27 +32,28 @@ const statusBtn = x => {
   return `<button type="button" class="st ${x.paid ? 'on' : isLate(x.date, x.paid) ? 'late' : ''}" data-act="togglePaid" data-id="${esc(x.id)}" aria-pressed="${!!x.paid}" aria-label="${lbl}: ${esc(x.desc)}" title="${lbl}">${ic('check')}</button>`;
 };
 function txRow(x, { sel = null, showDate = false } = {}) {
-  const tr = x.kind === 'transfer' || x.kind === 'invpay';
-  const meta = x.kind === 'transfer' ? `${esc(get(x.accountId)?.name || '—')} → ${esc(get(x.toAccountId)?.name || '—')}`
+  const tr = x.kind === 'transfer' || x.kind === 'invpay', pm = x.kind === 'lend' || x.kind === 'repay', who = x.personId && get(x.personId);
+  const meta = pm ? `${esc(who?.name || 'Pessoa')} · ${x.accountId ? esc(get(x.accountId)?.name || '—') : 'sem mexer em conta'}`
+    : x.kind === 'transfer' ? `${esc(get(x.accountId)?.name || '—')} → ${esc(get(x.toAccountId)?.name || '—')}`
     : x.kind === 'invpay' ? `${esc(get(x.accountId)?.name || 'Conta não informada')} → fatura ${esc(get(x.cardId)?.name || '')} ${esc(monthShort(x.invoice))}`
     : `${esc(catName(x.categoryId))} · ${esc(originName(x))}`;
   const tagsH = (x.tags || []).map(t => get(t)).filter(Boolean).map(t => `<span class="tg">#${esc(t.name)}</span>`).join('');
   const info = [showDate ? fmtDate(x.date) : '', seriesInfo(x)].filter(Boolean).map(esc).join(' · ');
-  return `<li class="tx clickable ${sel?.has(x.id) ? 'picked' : ''}" data-act="${sel ? 'pick' : 'editTx'}" data-id="${esc(x.id)}">
+  return `<li class="tx clickable ${sel?.has(x.id) ? 'picked' : ''} ${ui.flash === x.id ? 'flash' : ''}" data-act="${sel ? 'pick' : 'editTx'}" data-id="${esc(x.id)}">
     ${sel ? `<input type="checkbox" class="pk" ${sel.has(x.id) ? 'checked' : ''} aria-label="Selecionar ${esc(x.desc)}" tabindex="-1">` : ''}
-    ${tr ? dot('transfer', '#8c95a3') : catDot(x.categoryId)}
+    ${pm ? avatar(who) : tr ? dot('transfer', '#8c95a3') : catDot(x.categoryId)}
     <div class="main"><div class="title">${esc(x.desc)}${x.note ? ` <span class="rep-ic" title="${esc(x.note)}">${ic('note')}</span>` : ''}</div>
-      <div class="meta">${meta}${info ? ` · ${info}` : ''} ${tagsH}</div></div>
-    <div class="amt">${tr ? money(x.amount) : signed(x.amount, x.kind)}${!x.paid && !x.cardId && !tr ? `<small class="${isLate(x.date, x.paid) ? 'late' : 'muted'}">${isLate(x.date, x.paid) ? 'atrasado' : 'pendente'}</small>` : ''}</div>
-    ${tr ? '<span class="st none"></span>' : statusBtn(x)}</li>`;
+      <div class="meta">${meta}${info ? ` · ${info}` : ''}${x.kind === 'out' && who && x.share ? ` · <span class="owes">${esc(who.name)} deve ${fmt(x.share)}</span>` : ''} ${tagsH}</div></div>
+    <div class="amt">${tr ? money(x.amount) : pm ? signed(x.amount, x.kind === 'repay' ? 'in' : 'out') : signed(x.amount, x.kind)}${!x.paid && !x.cardId && !tr && !pm ? `<small class="${isLate(x.date, x.paid) ? 'late' : 'muted'}">${isLate(x.date, x.paid) ? 'atrasado' : 'pendente'}</small>` : ''}</div>
+    ${tr || pm ? '<span class="st none"></span>' : statusBtn(x)}</li>`;
 }
 function pendRow(r, kind) {
   const late = isLate(r.date, false);
   const act = r.kind === 'inv' ? `data-act="go" data-href="#cartao/${esc(r.id)}/${esc(r.ym)}"` : `data-act="editTx" data-id="${esc(r.id)}"`;
   return `<li class="clickable" ${act}>${r.kind === 'inv' ? dot('card', get(r.id)?.color) : catDot(r.x.categoryId)}
     <div class="main"><div class="title">${esc(r.desc)}</div><div class="meta ${late ? 'late' : ''}">${late ? 'Venceu' : kind === 'in' ? 'Previsto para' : 'Vence'} ${fmtDay(r.date)}</div></div>
-    <span class="num ${kind === 'in' ? 'in' : ''}">${fmt(r.amount)}</span>
-    ${r.kind === 'tx' ? `<button class="btn sm" data-act="togglePaid" data-id="${esc(r.id)}">${kind === 'in' ? 'Receber' : 'Pagar'}</button>` : `<button class="btn sm" data-act="payInv" data-id="${esc(r.id)}" data-ym="${esc(r.ym)}">Pagar</button>`}</li>`;
+    <div class="amt pend"><span class="num ${kind === 'in' ? 'in' : ''}">${fmt(r.amount)}</span>
+    ${r.kind === 'tx' ? `<button class="btn xs" data-act="togglePaid" data-id="${esc(r.id)}">${ic('check')}${kind === 'in' ? 'Receber' : 'Pagar'}</button>` : `<button class="btn xs" data-act="payInv" data-id="${esc(r.id)}" data-ym="${esc(r.ym)}">${ic('check')}Pagar</button>`}</div></li>`;
 }
 function cardSummary(c) {
   const ym = currentInvoiceMonth(c), inv = invoice(c, ym), used = cardUsed(c);
@@ -82,7 +87,7 @@ const views = {
   inicio() {
     const p = prefs(), ym = ui.month, cur = ym === today().slice(0, 7);
     const endM = withDay(ym, 31), real = totalBalance(cur ? today() : endM), fc = totalBalance(endM, true);
-    const t = monthTotals(ym, true), td = monthTotals(ym);
+    const t = monthTotals(ym, true), td = monthTotals(ym), owedT = peopleTotals().owed - peopleTotals().owe;
     const h = new Date().getHours(), hi = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
     const blocks = {
       accounts: () => `<section class="card"><div class="ch"><h2>${ic('bank')}Minhas contas</h2><a class="btn sm ghost" href="#contas">Ver todas</a></div>
@@ -95,23 +100,30 @@ const views = {
       pay: () => { const r = pending('out', ym); return `<section class="card"><div class="ch"><h2>${ic('alert')}Despesas a pagar</h2><span class="num out">${fmt(sum(r))}</span></div>
         ${r.length ? `<ul class="list">${r.slice(0, 6).map(x => pendRow(x, 'out')).join('')}</ul>${r.length > 6 ? `<button class="btn sm ghost" data-act="filterGo" data-k="status" data-v="open">Ver todas (${r.length})</button>` : ''}` : `<p class="muted small">${ic('check')} Nada a pagar até o fim de ${esc(MONTHS[+ym.slice(5) - 1])}.</p>`}</section>`; },
       recv: () => { const r = pending('in', ym); return `<section class="card"><div class="ch"><h2>${ic('download')}Receitas a receber</h2><span class="num in">${fmt(sum(r))}</span></div>
-        ${r.length ? `<ul class="list">${r.slice(0, 6).map(x => pendRow(x, 'in')).join('')}</ul>` : '<p class="muted small">Nenhuma receita pendente.</p>'}</section>`; },
+        ${r.length ? `<ul class="list">${r.slice(0, 6).map(x => pendRow(x, 'in')).join('')}</ul>` : '<p class="muted small">Nenhuma receita pendente.</p>'}
+        <button class="btn sm ghost" data-act="filterGo" data-k="kind" data-v="in">Ver todas as receitas do mês</button></section>`; },
       top: () => { const rows = spendByCat(ym), tot = sum(rows, r => r.value); return `<section class="card"><div class="ch"><h2>${ic('chart')}Maiores gastos do mês</h2><a class="btn sm ghost" href="#relatorios">Relatório</a></div>
         ${tot ? `<div class="donut-row">${donut(rows, tot, `<small>Total</small><b>${fmt(tot)}</b>`)}<ul class="legend-list">${rows.slice(0, 5).map(r => `<li>${dot(r.icon, r.color, 'sm')}<span>${esc(r.label)}</span><b class="num">${Math.round(r.value / tot * 100)}%</b></li>`).join('')}</ul></div>` : '<p class="muted small">Sem despesas neste mês.</p>'}</section>`; },
       limits: () => { const r = budgetRows(ym); return `<section class="card"><div class="ch"><h2>${ic('target')}Limite de gastos</h2><a class="btn sm ghost" href="#limites">Definir</a></div>
         ${r.length ? `<ul class="list">${r.slice(0, 4).map(limitRow).join('')}</ul>` : '<p class="muted small">Defina quanto quer gastar por categoria e acompanhe aqui.</p>'}</section>`; },
+      people: () => { const ps = people().map(p => ({ p, b: personBalance(p.id) })).filter(r => r.b).sort((a, b) => b.b - a.b), { owed } = peopleTotals();
+        return `<section class="card"><div class="ch"><h2>${ic('users')}Pessoas</h2><a class="btn sm ghost" href="#pessoas">Ver todas</a></div>
+        ${ps.length ? `<div class="kv"><span class="muted">Te devem</span><b class="num in">${fmt(owed)}</b></div><ul class="list">${ps.slice(0, 5).map(({ p, b }) => `<li class="clickable" data-act="go" data-href="#pessoa/${esc(p.id)}">${avatar(p)}<div class="main"><div class="title">${esc(p.name)}</div><div class="meta">${b > 0 ? 'te deve' : 'você deve'}</div></div>${money(Math.abs(b), b > 0 ? 'in' : 'out')}</li>`).join('')}</ul>`
+          : '<p class="muted small">Ninguém te deve nada. Numa despesa, toque em “Alguém deve” para registrar a parte de outra pessoa.</p>'}
+        <button class="btn sm add" data-act="newPerson">${ic('plus')}Adicionar pessoa</button></section>`; },
       agenda: () => { const it = agendaItems(today(), addDays(today(), 7)).filter(i => !i.done); return `<section class="card"><div class="ch"><h2>${ic('calendar')}Próximos 7 dias</h2><a class="btn sm ghost" href="#agenda">Agenda</a></div>
         ${it.length ? `<ul class="list compact">${it.slice(0, 6).map(i => `<li><span class="when">${i.date === today() ? 'Hoje' : WDAYS[weekday(i.date)].slice(0, 3) + ' ' + fmtDay(i.date)}</span><span class="pill p-${i.type}"></span><div class="main">${esc(i.title)}${i.time ? ` <span class="muted small">${i.time}</span>` : ''}</div>${i.amount ? money(i.amount, i.type === 'inc' ? 'in' : '') : ''}</li>`).join('')}</ul>` : '<p class="muted small">Nada marcado para os próximos dias.</p>'}</section>`; },
     };
     const order = p.dash.filter(([k, on]) => on && blocks[k]).map(([k]) => k);
     return `<div class="greet"><div><h1>${hi}${p.name ? ', ' + esc(p.name) : ''}</h1><p class="muted">${monthNav(ym)}</p></div>
         <button class="btn sm" data-act="dashCustom">${ic('grid')}<span>Personalizar</span></button></div>
-      <section class="hero"><div class="hero-top"><span class="label">Saldo geral ${cur ? 'hoje' : 'no fim do mês'}</span>
+      <section class="hero"><div class="hero-top"><span class="label">${cur ? 'Saldo geral hoje' : ym > today().slice(0, 7) ? `Saldo previsto no fim de ${esc(MONTHS[+ym.slice(5) - 1])}` : `Saldo no fim de ${esc(MONTHS[+ym.slice(5) - 1])}`}</span>
         <button class="eye" data-act="eye" aria-label="${hidden() ? 'Mostrar valores' : 'Ocultar valores'}">${ic(hidden() ? 'eyeOff' : 'eye')}</button></div>
-        <div class="big num" data-bump="bal">${fmt(real)}</div>
+        <div class="big num" data-bump="bal">${fmt(ym > today().slice(0, 7) ? fc : real)}</div>
         <div class="hero-row"><div><dt>Receitas do mês</dt><dd class="num">${fmt(td.inc)}${t.inc !== td.inc ? `<span class="sub">previsto ${fmt(t.inc)}</span>` : ''}</dd></div>
           <div><dt>Despesas do mês</dt><dd class="num">${fmt(td.out)}${t.out !== td.out ? `<span class="sub">previsto ${fmt(t.out)}</span>` : ''}</dd></div>
-          <div><dt>Previsto no fim do mês</dt><dd class="num">${fmt(fc)}</dd></div></div>
+          ${ym > today().slice(0, 7) ? `<div><dt>Saldo hoje</dt><dd class="num">${fmt(totalBalance(today()))}</dd></div>` : `<div><dt>Previsto no fim do mês</dt><dd class="num">${fmt(fc)}</dd></div>`}
+          ${owedT ? `<div class="clickable" data-act="go" data-href="#pessoas"><dt>Com outras pessoas</dt><dd class="num">${fmt(owedT)}<span class="sub">em mãos + a receber ${fmt(real + owedT)}</span></dd></div>` : ''}</div>
         <div class="quick"><button data-act="newTx" data-kind="out">${ic('up')}Despesa</button><button data-act="newTx" data-kind="in">${ic('down')}Receita</button>
           <button data-act="newTx" data-kind="transfer">${ic('transfer')}Transferência</button><button data-act="importInv">${ic('upload')}Importar</button></div></section>
       <div class="dash">${order.map(k => blocks[k]()).join('') || '<p class="muted">Todos os cartões do painel estão ocultos. Use “Personalizar”.</p>'}</div>`;
@@ -131,7 +143,7 @@ const views = {
     const nf = Object.entries(f).filter(([k, v]) => k !== 'q' && v).length;
     const sel_ = (k, label, opts) => `<label class="fsel ${f[k] ? 'on' : ''}"><span class="vh">${label}</span><select data-fk="${k}" aria-label="${label}"><option value="">${label}</option>${opts}</select></label>`;
     const head = pageHead('Lançamentos', `<button class="btn sm ${sel ? 'on' : ''}" data-act="selMode">${ic('check')}<span>${sel ? 'Cancelar seleção' : 'Selecionar'}</span></button>
-      <button class="btn sm only-desk" data-act="importInv">${ic('upload')}Importar</button>
+      <button class="btn sm only-desk" data-act="importInv" title="Importar extrato ou fatura">${ic('upload')}<span>Importar</span></button>
       <button class="btn primary sm only-desk" data-act="newTx" data-kind="out">${ic('plus')}Lançamento</button>`, q ? '' : monthNav(ym));
     const filters = `<div class="filters"><label class="search">${ic('search')}<input id="txq" type="search" placeholder="Buscar em todos os meses" value="${esc(f.q)}" aria-label="Buscar lançamentos" autocomplete="off"></label>
       ${sel_('origin', 'Origem', originOptions(f.origin))}
@@ -182,7 +194,7 @@ const views = {
         <button class="btn sm" data-act="newEvent" data-date="${day}">${ic('plus')}Compromisso</button></div>
       ${dItems.length ? `<ul class="list">${dItems.map(i => `<li class="${i.done ? 'is-done' : ''}"><span class="pill p-${i.type}"></span>
         <div class="main clickable" data-act="${i.type === 'ev' ? 'editEvent' : i.inv ? 'go' : 'editTx'}" data-id="${esc(i.id)}" ${i.inv ? `data-href="#cartao/${esc(i.id)}/${esc(i.ym)}"` : ''}><div class="title">${esc(i.title)}</div>
-        <div class="meta">${i.type === 'ev' ? (i.time || 'Dia todo') : i.type === 'inc' ? 'Receita prevista' : i.inv ? 'Fatura do cartão' : 'Conta a pagar'}${i.done ? ' · concluído' : ''}</div></div>
+        <div class="meta">${i.type === 'ev' ? (i.time || 'Dia todo') : i.type === 'inc' ? (i.done ? 'Receita recebida' : 'Receita a receber') : i.inv ? (i.done ? 'Fatura paga' : 'Fatura do cartão') : (i.done ? 'Conta paga' : 'Conta a pagar')}${i.done && i.type === 'ev' ? ' · concluído' : ''}</div></div>
         ${i.amount ? money(i.amount, i.type === 'inc' ? 'in' : '') : ''}
         ${i.type === 'ev' ? `<button class="st ${i.done ? 'on' : ''}" data-act="doneEvent" data-id="${esc(i.id)}" aria-pressed="${i.done}" aria-label="Concluir ${esc(i.title)}">${ic('check')}</button>`
           : i.inv ? (i.done ? '<span class="st on">' + ic('check') + '</span>' : `<button class="btn sm" data-act="payInv" data-id="${esc(i.id)}" data-ym="${esc(i.ym)}">Pagar</button>`)
@@ -218,7 +230,7 @@ const views = {
         <div class="cols c12">${data.map(d => `<div class="col ${d.m === ym ? 'cur' : ''}" tabindex="0" data-tip="${esc(monthLabel(d.m))} — entradas ${fmt(d.inc)}, saídas ${fmt(d.out)}, resultado ${fmt(d.inc - d.out)}">
           <div class="pair"><span class="b s-in" style="height:${(d.inc / max * 100).toFixed(1)}%"></span><span class="b s-out" style="height:${(d.out / max * 100).toFixed(1)}%"></span></div><span class="cl">${esc(monthShort(d.m))}</span></div>`).join('')}</div>
         <details class="tview"><summary>Ver tabela</summary><table class="dtable"><thead><tr><th>Mês</th><th class="num">Entradas</th><th class="num">Saídas</th><th class="num">Resultado</th></tr></thead>
-          <tbody>${data.map(d => `<tr><td>${esc(monthLabel(d.m))}</td><td class="num">${fmt(d.inc)}</td><td class="num">${fmt(d.out)}</td><td class="num">${fmt(d.inc - d.out)}</td></tr>`).join('')}</tbody></table></details>`;
+          <tbody>${data.map(d => `<tr><td>${esc(monthShort(d.m))}/${d.m.slice(2, 4)}</td><td class="num">${fmt(d.inc)}</td><td class="num">${fmt(d.out)}</td><td class="num">${fmt(d.inc - d.out)}</td></tr>`).join('')}</tbody></table></details>`;
     } else if (t === 'acc') {
       const a = get(ui.racc);
       if (!a) body = `<div class="pickacc"><h3>Escolha uma conta</h3><p class="muted small">Veja entradas, saídas e a evolução do saldo no período.</p>
@@ -232,14 +244,14 @@ const views = {
         const path = pts.map((v, i) => `${i ? 'L' : 'M'}${(i / (n - 1) * 300).toFixed(1)} ${y(v)}`).join(' ');
         body = `<div class="row rtools"><button class="btn sm ghost" data-act="racc" data-v="">${ic('chevL')}Contas</button>${dot(a.icon, a.color, 'sm')}<b>${esc(a.name)}</b><span class="spacer"></span>${unpaid}</div>
           <div class="grid3"><div class="stat"><div class="label">Saldo inicial</div><div class="value">${fmt(b0)}</div></div><div class="stat"><div class="label">Entradas · saídas</div><div class="value sm"><span class="in">${fmt(inS)}</span> · <span class="out">${fmt(outS)}</span></div></div>
-            <div class="stat"><div class="label">Saldo final</div><div class="value">${fmt(balance(a, last, fc))}</div></div></div>
+            <div class="stat"><div class="label">Saldo final${fc ? ' previsto' : ''}</div><div class="value">${fmt(balance(a, last, fc))}</div></div></div>
           <div class="card line"><svg viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="Evolução do saldo"><line x1="0" x2="300" y1="${y(0)}" y2="${y(0)}" class="zero-l"/><path d="${path}" class="ln"/><path d="${path} L300 100 L0 100 Z" class="ar"/></svg>
             <div class="row between small muted"><span>1</span><span>${Math.ceil(n / 2)}</span><span>${n}</span></div></div>
           <ul class="list">${mv.sort((p, q) => p.date.localeCompare(q.date)).map(x => txRow(x, { showDate: true })).join('') || '<li class="muted">Sem movimentações.</li>'}</ul>`;
       }
     } else {
       const map = new Map();
-      for (const x of txs()) if (x.kind === 'out' && inMonth(x, ym) && (fc || done(x))) for (const tg of x.tags || []) map.set(tg, (map.get(tg) || 0) + x.amount);
+      for (const x of txs()) if (x.kind === 'out' && inMonth(x, ym) && (fc || done(x))) for (const tg of x.tags || []) map.set(tg, (map.get(tg) || 0) + myPart(x));
       const rows = [...map].filter(([id]) => get(id)).map(([id, value]) => ({ label: '#' + get(id).name, value })).sort((a, b) => b.value - a.value);
       body = `<div class="row between rtools"><span class="muted small">Despesas por tag</span>${unpaid}</div>` + (rows.length ? hbars(rows, rows[0].value) : empty('tag', 'Nenhum lançamento com tags no período', 'Marque lançamentos com tags para comparar gastos por assunto (ex.: #viagem, #reforma).'));
     }
@@ -276,6 +288,40 @@ const views = {
     return pageHead('Contas', `<button class="btn primary sm" data-act="newAccount">${ic('plus')}Nova conta</button>`)
       + `<section class="card"><div class="kv"><span class="muted">Saldo geral hoje</span><b class="num">${fmt(totalBalance(today()))}</b></div><ul class="list">${act.map(row).join('')}</ul></section>`
       + (arch.length ? `<details class="card arch"><summary>Arquivadas (${arch.length})</summary><ul class="list">${arch.map(row).join('')}</ul></details>` : '');
+  },
+
+  // ---------------------------------------------------------- pessoas
+  pessoas() {
+    const ps = people(), { owed, owe } = peopleTotals();
+    const row = p => { const b = personBalance(p.id);
+      return `<li class="clickable" data-act="go" data-href="#pessoa/${esc(p.id)}">${avatar(p)}<div class="main"><div class="title">${esc(p.name)}</div>
+        <div class="meta">${b > 0 ? 'te deve' : b < 0 ? 'você deve' : 'quitado'}</div></div><div class="amt">${money(Math.abs(b), b > 0 ? 'in' : b < 0 ? 'out' : '')}</div><span class="chev">${ic('chevR')}</span></li>`; };
+    return pageHead('Pessoas', `<button class="btn primary sm" data-act="newPerson">${ic('plus')}Nova pessoa</button>`)
+      + `<div class="stats3"><div class="stat"><div class="label">Os outros te devem</div><div class="value in">${fmt(owed)}</div></div>
+        <div class="stat"><div class="label">Você deve</div><div class="value out">${fmt(owe)}</div></div>
+        <div class="stat"><div class="label">Em mãos + a receber</div><div class="value">${fmt(totalBalance(today()) + owed - owe)}</div></div></div>`
+      + (ps.length ? `<section class="card"><ul class="list">${ps.sort((a, b) => personBalance(b.id) - personBalance(a.id)).map(row).join('')}</ul></section>`
+        : `<section class="card">${empty('users', 'Ninguém cadastrado ainda', 'Cadastre quem usa seu cartão, quem te deve ou de quem você pegou emprestado. O saldo de cada um entra no seu “em mãos + a receber”.', `<button class="btn primary" data-act="newPerson">${ic('plus')}Nova pessoa</button>`)}</section>`);
+  },
+  pessoa(id) {
+    const p = get(id); if (!p || p.t !== 'person') { location.hash = '#pessoas'; return ''; }
+    const mv = personMoves(id), b = sum(mv, m => m.v);
+    let run = 0; const rows = mv.map(m => { run += m.v; return { ...m, run }; }).reverse();
+    const what = m => m.x.kind === 'out' ? `Parte dela em “${esc(m.x.desc)}”` + (m.x.share < m.x.amount ? ` <span class="muted">(de ${fmt(m.x.amount)})</span>` : '')
+      : esc(m.x.desc || (m.x.kind === 'lend' ? 'Empréstimo' : 'Pagamento'));
+    const meta = m => [fmtDate(m.x.date), m.x.kind === 'out' ? originName(m.x) : m.x.accountId ? (m.x.kind === 'lend' ? 'saiu de ' : 'entrou em ') + (get(m.x.accountId)?.name || '—') : 'sem movimentar conta'].map(esc).join(' · ');
+    return `<a class="back" href="#pessoas">${ic('chevL')}Pessoas</a>`
+      + pageHead(`${avatar(p)} ${esc(p.name)}`, `<button class="btn sm" data-act="editPerson" data-id="${esc(id)}">${ic('edit')}<span>Editar</span></button>`)
+      + `<section class="hero"><div class="hero-top"><span class="label">${b > 0 ? `${esc(p.name)} te deve` : b < 0 ? `Você deve a ${esc(p.name)}` : 'Tudo quitado'}</span></div>
+        <div class="big num">${fmt(Math.abs(b))}</div>
+        <div class="quick">${b > 0 ? `<button data-act="personMove" data-id="${esc(id)}" data-kind="repay">${ic('down')}Recebi</button>` : ''}
+          <button data-act="personMove" data-id="${esc(id)}" data-kind="lend">${ic('up')}Emprestei</button>
+          ${b <= 0 ? `<button data-act="personMove" data-id="${esc(id)}" data-kind="repay">${ic('down')}Peguei emprestado</button>` : ''}
+          ${b > 0 ? `<button data-act="charge" data-id="${esc(id)}">${ic('send')}Cobrar</button>` : ''}</div></section>`
+      + `<section class="card"><div class="ch"><h2>Histórico</h2></div>${rows.length ? `<ul class="list">${rows.map(m => `<li class="clickable" data-act="editTx" data-id="${esc(m.x.id)}">
+          ${dot(m.v > 0 ? 'up' : 'down', m.v > 0 ? 'var(--out)' : 'var(--in)')}<div class="main"><div class="title">${what(m)}</div><div class="meta">${meta(m)}</div></div>
+          <div class="amt">${money(Math.abs(m.v), m.v > 0 ? 'out' : 'in')}<small class="muted">saldo ${fmt(m.run)}</small></div><span class="chev">${ic('chevR')}</span></li>`).join('')}</ul>`
+        : `<p class="muted small">Sem movimentos. Use “Emprestei”, ou numa despesa toque em “Alguém deve” para dizer quanto ${esc(p.name)} te deve.</p>`}</section>`;
   },
 
   // ---------------------------------------------------------- cartões

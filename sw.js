@@ -1,5 +1,5 @@
 // Mantém o app funcionando offline. Ao publicar uma nova versão, aumente VERSION.
-const VERSION = 'carteira-v7.1';
+const VERSION = 'carteira-v8';
 const SHELL = ['./', 'index.html', 'js/core.js', 'js/data.js', 'js/ui.js', 'js/views.js', 'js/forms.js', 'js/main.js', 'styles.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'fonts/onest-latin.woff2', 'fonts/onest-latin-ext.woff2'];
 const CDN = /^https:\/\/(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)\//;
 

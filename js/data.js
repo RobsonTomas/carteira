@@ -12,7 +12,7 @@
    event    { title, date, time, note, done }   (compromissos da agenda)
    budget   { categoryId, amount }              (limite mensal de gastos)  */
 
-const OLD_TYPES = ['person', 'invoice', 'item', 'payment', 'capture', 'debt'];
+const OLD_TYPES = ['invoice', 'item', 'payment', 'capture', 'debt'];
 
 // ============================================================ padrões
 const CAT_OUT = [
@@ -76,7 +76,11 @@ async function migrate() {
     }
     del.push(inv.id, ...items.map(i => i.id));
   }
-  for (const r of S.values()) if (!r.deleted && ['person', 'payment', 'capture', 'debt', 'item'].includes(r.t)) del.push(r.id);
+  // cobranças avulsas e pagamentos de pessoas (v6) viram lançamentos de pessoa sem movimentar conta
+  for (const r of S.values()) if (!r.deleted && (r.t === 'debt' || r.t === 'payment') && r.personId && get(r.personId) && r.amount > 0 && !S.has('m7-' + r.id))
+    upd.push({ id: 'm7-' + r.id, t: 'tx', kind: r.t === 'debt' ? 'lend' : 'repay', amount: r.amount, desc: r.desc || r.note || (r.t === 'debt' ? 'Cobrança' : 'Pagamento recebido'), date: r.date || today(), personId: r.personId, accountId: null, paid: true });
+  for (const r of S.values()) if (!r.deleted && ['payment', 'capture', 'debt', 'item'].includes(r.t)) del.push(r.id);
+  for (const r of S.values()) if (!r.deleted && r.t === 'person' && r.id === 'me') del.push(r.id);
   const delSet = [...new Set(del)].filter(id => get(id));
   if (upd.length) await save(...upd);
   if (delSet.length) await remove(...delSet);
@@ -91,6 +95,7 @@ const cats = kind => list('category').filter(c => !c.archived && (!kind || c.kin
 const topCats = kind => cats(kind).filter(c => !c.parentId);
 const subCats = pid => cats().filter(c => c.parentId === pid);
 const tags = () => list('tag').sort(byName);
+const people = () => list('person').sort(byName);
 const rootCat = id => { const c = get(id); return c?.parentId ? get(c.parentId) || c : c; };
 const catName = id => { const c = get(id); if (!c) return 'Sem categoria'; const p = c.parentId && get(c.parentId); return p ? `${p.name} › ${c.name}` : c.name; };
 const originName = x => x.cardId ? get(x.cardId)?.name || 'Cartão' : get(x.accountId)?.name || '—';
@@ -99,6 +104,8 @@ const inMonth = (x, ym) => x.date.slice(0, 7) === ym;
 /** Despesa/receita "realizada": compras no cartão contam na data da compra; nas contas, só quando pagas. */
 const done = x => x.cardId ? true : !!x.paid;
 const isExpense = x => x.kind === 'out';
+/** Parte da despesa que é sua (o resto alguém te deve). */
+const myPart = x => x.kind === 'out' && x.personId ? Math.max(0, x.amount - (x.share || 0)) : x.amount;
 const isIncome = x => x.kind === 'in' && !x.cardId;
 
 // ============================================================ saldos
@@ -106,7 +113,8 @@ function delta(x, accId) {
   if (x.kind === 'in' && x.accountId === accId) return x.amount;
   if (x.kind === 'out' && x.accountId === accId) return -x.amount;
   if (x.kind === 'transfer') return (x.toAccountId === accId ? x.amount : 0) - (x.accountId === accId ? x.amount : 0);
-  if (x.kind === 'invpay' && x.accountId === accId) return -x.amount;
+  if ((x.kind === 'invpay' || x.kind === 'lend') && x.accountId === accId) return -x.amount;
+  if (x.kind === 'repay' && x.accountId === accId) return x.amount;
   return 0;
 }
 /** Saldo da conta até a data (inclusive). Com `forecast`, inclui o que ainda não foi pago/recebido. */
@@ -116,6 +124,26 @@ function balance(acc, until = '9999-12-31', forecast = false) {
   return b;
 }
 const totalAccs = () => accounts().filter(a => !a.excludeTotal);
+
+// ============================================================ pessoas (empréstimos e valores a receber)
+/** Movimentos de uma pessoa: + ela te deve, − você recebeu/ela te emprestou. */
+function personMoves(pid) {
+  const out = [];
+  for (const x of txs()) {
+    if (x.personId !== pid) continue;
+    if (x.kind === 'out' && x.share > 0) out.push({ x, v: x.share });
+    else if (x.kind === 'lend' && (x.paid || !x.accountId)) out.push({ x, v: x.amount });
+    else if (x.kind === 'repay' && (x.paid || !x.accountId)) out.push({ x, v: -x.amount });
+  }
+  return out.sort((a, b) => a.x.date.localeCompare(b.x.date) || (a.x.createdAt || 0) - (b.x.createdAt || 0));
+}
+const personBalance = pid => sum(personMoves(pid), m => m.v);
+/** Total que os outros te devem (positivo) e que você deve (negativo, em módulo). */
+function peopleTotals() {
+  let owed = 0, owe = 0;
+  for (const p of people()) { const b = personBalance(p.id); if (b > 0) owed += b; else owe -= b; }
+  return { owed, owe };
+}
 const totalBalance = (until, forecast) => sum(totalAccs(), a => balance(a, until, forecast));
 
 // ============================================================ cartões e faturas

@@ -8,6 +8,7 @@ const KIND_LABEL = { out: 'Despesa', in: 'Receita', transfer: 'Transferência' }
 // ============================================================ lançamento (despesa / receita / transferência)
 function txModal(tx = {}) {
   if (tx.kind === 'invpay') return invPayModal(get(tx.cardId), tx.invoice, tx);
+  if (tx.kind === 'lend' || tx.kind === 'repay') return personMoveModal(get(tx.personId), tx.kind, tx);
   const isNew = !tx.id;
   let kind = tx.kind || 'out';
   const st = { tags: new Set(tx.tags || []), panel: tx.note ? 'note' : '' };
@@ -28,8 +29,10 @@ function txModal(tx = {}) {
           <div class="f inv-f hidden"><span class="flabel">Fatura</span><select name="invoice" aria-label="Fatura"></select></div>`}
       <div class="paid-f">${toggle('paid', kind === 'in' ? 'Recebido' : isT ? 'Transferência realizada' : 'Pago', isNew ? (tx.paid ?? (tx.date || today()) <= today()) : !!tx.paid,
         kind === 'in' ? 'Desligue se ainda vai receber' : isT ? '' : 'Desligue para lançar como conta a pagar')}</div>
+      <p class="small warnbox hidden" data-fut>${ic('info')}Data futura marcada como ${kind === 'in' ? 'recebida' : 'paga'}: só entra no saldo nessa data. Se já ${kind === 'in' ? 'recebeu' : 'pagou'}, use a data de hoje.</p>
       <div class="tools" role="group" aria-label="Mais opções">
         ${isNew && !isT ? `<button type="button" class="tool ${st.panel === 'rep' ? 'on' : ''}" data-panel="rep">${ic('repeat')}<span>Repetir</span></button>` : ''}
+        ${kind === 'out' ? `<button type="button" class="tool ${st.panel === 'share' ? 'on' : ''}" data-panel="share">${ic('users')}<span>${tx.personId && get(tx.personId) ? 'Deve: ' + esc(get(tx.personId).name) : 'Alguém deve'}</span></button>` : ''}
         <button type="button" class="tool ${st.panel === 'note' ? 'on' : ''}" data-panel="note">${ic('note')}<span>Observação</span></button>
         ${!isT ? `<button type="button" class="tool ${st.panel === 'tags' ? 'on' : ''}" data-panel="tags">${ic('tag')}<span>Tags${st.tags.size ? ` (${st.tags.size})` : ''}</span></button>` : ''}</div>
       <div class="panel ${st.panel === 'rep' ? '' : 'hidden'}" data-p="rep">
@@ -38,15 +41,22 @@ function txModal(tx = {}) {
         <div class="rep-inst hidden"><div class="grid2">${field('Parcelas', '<input type="number" inputmode="numeric" name="n" min="2" max="120" value="2">')}
           ${field('O valor informado é', '<select name="vmode"><option value="total">o total da compra</option><option value="each">de cada parcela</option></select>')}</div><p class="small muted" data-instprev></p></div>
         <p class="small muted rep-fixed hidden">Para aluguel, salário, assinaturas: o app cria os próximos 12 meses e vai renovando. Se o valor mudar num mês, edite só aquele.</p></div>
+      ${kind === 'out' ? `<div class="panel ${st.panel === 'share' ? '' : 'hidden'}" data-p="share">
+        <p class="small muted">Comprou para alguém ou dividiu a conta? Diga quem te deve. Só a sua parte conta como despesa; o resto aparece em Pessoas como “a receber”.</p>
+        <div class="grid2">${field('Quem deve', `<select name="person"><option value="">Ninguém</option>${people().map(p => `<option value="${esc(p.id)}" ${p.id === tx.personId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="+">+ Nova pessoa…</option></select>`)}
+          ${field('Quanto é dela', `<div class="money"><span>R$</span><input type="text" inputmode="decimal" name="share" value="${tx.share ? moneyInput(tx.share) : ''}" placeholder="tudo" autocomplete="off"></div>`)}</div>
+        <div class="chips"><button type="button" class="chip" data-sharefrac="1">Tudo</button><button type="button" class="chip" data-sharefrac="0.5">Metade</button></div></div>` : ''}
       <div class="panel ${st.panel === 'note' ? '' : 'hidden'}" data-p="note">${field('Observação', `<textarea name="note" rows="2">${esc(tx.note || '')}</textarea>`)}</div>
       <div class="panel ${st.panel === 'tags' ? '' : 'hidden'}" data-p="tags"><div class="chips" data-tags>${tagChips(st.tags)}</div>
         <div class="newtag"><input type="text" name="newtag" placeholder="Nova tag" aria-label="Nova tag" autocomplete="off"><button type="button" class="btn sm" data-addtag>${ic('plus')}Criar</button></div></div>`;
   };
-  const head = isNew ? `<div class="ktabs" role="tablist">${['out', 'in', 'transfer'].map(k => `<button type="button" role="tab" class="kt k-${k}" aria-selected="${k === kind}" data-kind="${k}">${KIND_LABEL[k]}</button>`).join('')}</div>`
+  const kinds = isNew ? ['out', 'in', 'transfer'] : (kind === 'out' || kind === 'in') && !tx.cardId ? ['out', 'in'] : [];
+  const head = kinds.length ? `<div class="ktabs" role="tablist">${kinds.map(k => `<button type="button" role="tab" class="kt k-${k}" aria-selected="${k === kind}" data-kind="${k}">${KIND_LABEL[k]}</button>`).join('')}</div>`
     : '';
   const title = isNew ? 'Novo lançamento' : 'Editar ' + KIND_LABEL[kind].toLowerCase();
   const foot = `${isNew ? '' : delBtn()}<span class="spacer"></span><button type="button" class="btn" data-close>Cancelar</button>
     ${isNew ? '<button type="submit" class="btn" value="again">Salvar e criar outro</button>' : ''}<button type="submit" class="btn primary" value="ok">${ic('check')}Salvar</button>`;
+  let panelOpen = () => {};
   const d = openModal({
     title, head, body: body(), foot, cls: 'txm k-' + kind,
     isDirty: () => { const f = $('#modal form'); return !!f && (!!f.amount.value && f.amount.value !== moneyInput(tx.amount)); },
@@ -61,6 +71,12 @@ function txModal(tx = {}) {
       } else {
         const [ot, oid] = f.origin.value.split(':');
         if (!oid) return fieldErr(f.origin, 'Cadastre uma conta primeiro.');
+        if (kind === 'out') {
+          const pid = f.person?.value && f.person.value !== '+' ? f.person.value : null;
+          const sh = pid ? (f.share.value.trim() ? parseMoney(f.share.value) : amount) : 0;
+          if (pid && (sh == null || sh <= 0 || sh > amount)) { panelOpen('share'); return fieldErr(f.share, `Informe até ${fmt(amount)}, ou deixe vazio para “tudo”.`); }
+          base.personId = pid; base.share = pid ? sh : 0;
+        } else { base.personId = null; base.share = 0; }
         Object.assign(base, { desc: f.desc.value.trim(), categoryId: f.cat.value || null, tags: [...st.tags].filter(id => get(id)), toAccountId: undefined,
           accountId: ot === 'a' ? oid : null, cardId: ot === 'c' ? oid : null });
         if (base.cardId) { base.paid = true; base.invoice = f.invoice.value || invoiceMonthFor(get(oid), base.date); } else delete base.invoice;
@@ -79,12 +95,13 @@ function txModal(tx = {}) {
         await save(...vals.map((v, i) => { const date = addMonthsDate(base.date, i);
           return { ...base, id: uid(), seriesId: sid, inst: { i: i + 1, n }, amount: v, date, paid: card ? true : i === 0 && base.paid, invoice: card ? addMonths(inv0, i) : undefined }; }));
         toast(`${n} parcelas criadas.`);
-      } else { await save({ ...base, id: uid() }); toast(`${KIND_LABEL[kind]} salva${kind === 'transfer' ? '' : ''}.`); }
+      } else { const id = uid(); await save({ ...base, id }); savedToast(base, id); }
       if (again === 'again') { d.keep = true; render(); txModal({ kind, accountId: base.accountId, cardId: base.cardId, date: base.date }); }
     },
     onOpen: (dd, f) => bind(f),
   });
   function bind(f) {
+    panelOpen = p => { if (st.panel !== p) panel(p); };
     const panel = p => { st.panel = st.panel === p ? '' : p; $$('[data-p]', f).forEach(x => x.classList.toggle('hidden', x.dataset.p !== st.panel)); $$('[data-panel]', f).forEach(b => b.classList.toggle('on', b.dataset.panel === st.panel)); };
     $$('[data-panel]', f).forEach(b => { b.onclick = () => panel(b.dataset.panel); });
     $$('[data-day]', f).forEach(b => { b.onclick = () => { f.date.value = addDays(today(), +b.dataset.day); f.date.dispatchEvent(new Event('change')); }; });
@@ -99,7 +116,9 @@ function txModal(tx = {}) {
     };
     f.origin?.addEventListener('change', invSync); f.date.addEventListener('change', invSync); invSync();
     // futuro = conta a pagar; passado/hoje = pago (só sugere enquanto o usuário não mexer na chave)
-    f.paid.addEventListener('change', () => { f.paid.dataset.touched = 1; });
+    f.paid.addEventListener('change', () => { f.paid.dataset.touched = 1; futHint(); });
+    const futHint = () => { const h = $('[data-fut]', f); if (h) h.classList.toggle('hidden', !(f.paid.checked && f.date.value > today() && !(f.origin && f.origin.value.startsWith('c:')))); };
+    f.date.addEventListener('change', futHint);
     if (isNew) f.date.addEventListener('change', () => { if (!f.paid.dataset.touched) f.paid.checked = f.date.value <= today(); });
     // categoria sugerida pelo histórico
     f.desc.addEventListener('change', () => {
@@ -109,6 +128,17 @@ function txModal(tx = {}) {
       if (g && get(g)) { f.cat.value = g; f.cat.classList.add('guess'); }
       if (prev && !f.amount.value) f.amount.value = moneyInput(prev.amount);
     });
+    // alguém deve
+    if (f.person) {
+      f.person.onchange = async () => {
+        if (f.person.value !== '+') return;
+        const n = await appDialog({ title: 'Nova pessoa', msg: 'Nome de quem te deve:', input: { label: 'Nome' }, ok: 'Adicionar' });
+        if (!n || !n.trim()) { f.person.value = ''; return; }
+        const p = { id: uid(), t: 'person', name: n.trim() }; await save(p);
+        f.person.insertAdjacentHTML('afterbegin', ''); const o = new Option(p.name, p.id, true, true); f.person.add(o, f.person.options[f.person.options.length - 1]);
+      };
+      $$('[data-sharefrac]', f).forEach(b => { b.onclick = () => { const a = parseMoney(f.amount.value); f.share.value = a > 0 && b.dataset.sharefrac !== '1' ? moneyInput(Math.round(a * +b.dataset.sharefrac)) : ''; }; });
+    }
     // repetir
     const rep = () => { const m = f.rmode?.value; if (!m) return; $('.rep-inst', f).classList.toggle('hidden', m !== 'inst'); $('.rep-fixed', f).classList.toggle('hidden', m !== 'fixed');
       const a = parseMoney(f.amount.value), n = +f.n.value || 2;
@@ -291,7 +321,7 @@ function budgetModal(catId) {
     },
     onOpen: (dd, f) => { const a = $('[data-avg]', f); if (a) a.onclick = () => { f.amount.value = moneyInput(avg); }; f.amount.focus(); },
   });
-  onDelete(d, async () => { await remove(b.id); });
+  onDelete(d, async () => { const snap = { ...b }; await remove(b.id); toast(`Limite de ${c.name} removido`, async () => { await save(snap); }); });
 }
 
 // ============================================================ agenda
@@ -413,4 +443,84 @@ function changePwModal() {
       await rekey(key, auth); toast('Senha alterada.');
     },
   });
+}
+
+/** Depois de salvar, diz onde o lançamento foi parar e oferece abrir. */
+function savedToast(x, id) {
+  const ym = x.cardId ? x.invoice : x.date.slice(0, 7);
+  const where = x.cardId ? `na fatura ${monthShort(x.invoice)} do ${get(x.cardId)?.name || 'cartão'}` : `em Lançamentos · ${monthShort(ym)}${x.paid ? '' : x.kind === 'in' ? ' (a receber)' : ' (a pagar)'}`;
+  toast(`${KIND_LABEL[x.kind]} salva ${where}.`, { label: 'Ver', fn: () => {
+    if (x.cardId) { location.hash = `#cartao/${x.cardId}/${x.invoice}`; return; }
+    ui.month = ym; ui.flash = id; if (location.hash === '#lancamentos') render(); else location.hash = '#lancamentos';
+  } });
+}
+
+// ---------------------------------------------------------- pessoas
+function personModal(p = {}) {
+  const isNew = !p.id;
+  const d = openModal({
+    title: isNew ? 'Nova pessoa' : 'Editar pessoa',
+    body: `${field('Nome', `<input type="text" name="name" required value="${esc(p.name || '')}" placeholder="Ex.: Ana, João" autocomplete="off">`)}
+      ${field('WhatsApp (opcional)', `<input type="tel" name="phone" value="${esc(p.phone || '')}" placeholder="(11) 98888-7777" inputmode="tel">`)}
+      ${field('Sua chave Pix para cobranças (opcional)', `<input type="text" name="pix" value="${esc(prefs().pix || '')}" placeholder="CPF, e-mail, telefone…">`)}`,
+    foot: `${isNew ? '' : delBtn()}<span class="spacer"></span><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn primary" value="ok">${ic('check')}Salvar</button>`,
+    async onSave(f) {
+      const name = f.name.value.trim(); if (!name) return fieldErr(f.name, 'Informe o nome.');
+      setPref('pix', f.pix.value.trim());
+      const rec = { ...p, id: p.id || uid(), t: 'person', name, phone: f.phone.value.replace(/\D/g, '') }; delete rec.updatedAt;
+      await save(rec); toast(isNew ? `${name} adicionada.` : 'Pessoa atualizada.');
+      if (isNew && location.hash === '#pessoas') location.hash = '#pessoa/' + rec.id;
+    },
+  });
+  onDelete(d, async () => {
+    const n = txs().filter(x => x.personId === p.id).length;
+    if (!(await appDialog({ title: 'Excluir pessoa', msg: n ? `${p.name} tem ${n} movimento(s). Os empréstimos e pagamentos dela serão excluídos; nas despesas, a parte dela volta a ser sua.` : `Excluir ${p.name}?`, ok: 'Excluir', danger: true }))) return false;
+    const mv = txs().filter(x => x.personId === p.id);
+    await save(...mv.filter(x => x.kind === 'out').map(x => ({ ...x, personId: null, share: 0 })));
+    await remove(p.id, ...mv.filter(x => x.kind !== 'out').map(x => x.id));
+    location.hash = '#pessoas';
+  });
+}
+/** lend = você emprestou / pessoa passou a te dever; repay = você recebeu / pegou emprestado dela. */
+function personMoveModal(p, kind, tx = {}) {
+  if (!p) return toast('Pessoa não encontrada.');
+  const isNew = !tx.id, accs = accounts(), isLend = kind === 'lend';
+  const d = openModal({
+    title: isNew ? (isLend ? `Emprestei para ${p.name}` : `Recebi de ${p.name}`) : 'Editar movimento',
+    body: `<div class="seg" role="radiogroup" aria-label="Tipo"><label><input type="radio" name="kind" value="lend" ${isLend ? 'checked' : ''}><span>${ic('up')}Saiu de mim</span></label><label><input type="radio" name="kind" value="repay" ${isLend ? '' : 'checked'}><span>${ic('down')}Veio para mim</span></label></div>
+      <p class="small muted" data-hint></p>
+      <div class="amount-big">${field('Valor', amountInput(tx.amount))}</div>
+      ${field('Descrição', `<input type="text" name="desc" value="${esc(tx.desc || '')}" placeholder="${isLend ? 'Ex.: Empréstimo, Pix para…' : 'Ex.: Pagou a parte do mercado'}" autocomplete="off">`)}
+      <div class="grid2">${field('Data', `<input type="date" name="date" required value="${esc(tx.date || today())}">`)}
+        ${field('Conta', `<select name="acc"><option value="">Não mexer em conta</option>${options(accs, isNew ? (prefs().lastAcc || accs[0]?.id) : tx.accountId)}</select>`)}</div>
+      <p class="small muted">Escolha “Não mexer em conta” para registrar uma dívida antiga sem alterar seus saldos.</p>`,
+    foot: `${isNew ? '' : delBtn()}<span class="spacer"></span><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn primary" value="ok">${ic('check')}Salvar</button>`,
+    async onSave(f) {
+      const amount = parseMoney(f.amount.value);
+      if (amount == null || amount <= 0) return fieldErr(f.amount, 'Informe um valor maior que zero.');
+      const k = f.kind.value;
+      const rec = { ...tx, id: tx.id || uid(), t: 'tx', kind: k, amount, date: f.date.value, desc: f.desc.value.trim() || (k === 'lend' ? 'Empréstimo para ' + p.name : 'Recebido de ' + p.name),
+        personId: p.id, accountId: f.acc.value || null, paid: true, categoryId: null, createdAt: tx.createdAt || Date.now() };
+      delete rec.updatedAt; await save(rec);
+      const b = personBalance(p.id);
+      toast(b > 0 ? `${p.name} agora te deve ${fmt(b)}.` : b < 0 ? `Você agora deve ${fmt(-b)} a ${p.name}.` : `Tudo quitado com ${p.name}. ✓`);
+    },
+    onOpen: (dd, f) => {
+      const hint = () => { $('[data-hint]', f).textContent = f.kind.value === 'lend' ? `Aumenta quanto ${p.name} te deve (ou diminui o que você deve a ela).` : `Diminui quanto ${p.name} te deve (ou, se já está quitado, vira dívida sua com ela).`; };
+      $$('[name=kind]', f).forEach(r => { r.onchange = hint; }); hint();
+      if (isNew && !isLend) { const b = personBalance(p.id); if (b > 0) f.amount.value = moneyInput(b); }
+      setTimeout(() => f.amount.focus(), 50);
+    },
+  });
+  onDelete(d, async () => { const snap = { ...tx }; await remove(tx.id); toast('Movimento excluído', async () => { await save(snap); }); });
+}
+/** Texto de cobrança pelo WhatsApp com o extrato da pessoa. */
+function chargePerson(p) {
+  const b = personBalance(p.id); if (b <= 0) return toast(`${p.name} não te deve nada.`);
+  const lines = personMoves(p.id).slice(-12).map(m => `• ${fmtDay(m.x.date)} ${m.x.kind === 'out' ? m.x.desc : m.x.desc} ${m.v > 0 ? '' : '(pago) '}${fmt(Math.abs(m.v))}`);
+  const pix = prefs().pix;
+  const text = `Oi ${p.name}! Segue o resumo do que ficou em aberto:\n${lines.join('\n')}\n\n*Total: ${fmt(b)}*${pix ? `\nPix: ${pix}` : ''}`;
+  const url = (p.phone ? `https://wa.me/55${p.phone.replace(/^55/, '')}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
+  sheet('Cobrar ' + p.name, `<pre class="charge">${esc(text)}</pre><div class="row gap"><a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">${ic('send')}Enviar pelo WhatsApp</a><button class="btn" data-copy>${ic('note')}Copiar texto</button></div>`);
+  const c = $('#sheet [data-copy]'); if (c) c.onclick = async e => { e.stopPropagation(); try { await navigator.clipboard.writeText(text); toast('Texto copiado.'); } catch { toast('Não consegui copiar.'); } };
 }
